@@ -191,7 +191,8 @@ static void lighting(Buf *b, const HleFfhwKey *k)
                    "      lit = d <= c[%u].x;\n"
                    "      Ld = normalize(Ld);\n"
                    "      vec3 at = c[%u].xyz;\n"
-                   "      att = 1.0 / (at.x + at.y * d + at.z * d * d);\n"
+                   /* (all of it 0: full light, as the console, and 0 of a colour 0) */
+                   "      att = min(1.0 / (at.x + at.y * d + at.z * d * d), 1.0e20);\n"
                    "      vec3 H = normalize(Ld + eyeV);\n",
                 L + HLE_FFHW_L_POSITION, L + HLE_FFHW_L_RANGE, L + HLE_FFHW_L_ATTENUATION);
             if (t == 3) {
@@ -203,7 +204,7 @@ static void lighting(Buf *b, const HleFfhwKey *k)
                        "      else if (s < 1.0) {\n"
                        "        vec3 fo = c[%u].xyz;\n"
                        "        float de = fo.y * s + fo.z;\n"
-                       "        att *= s <= -fo.x || de < 0.0 ? 0.0 : de == 0.0 ? 1.0 : "
+                       "        att *= s <= -fo.x || de < 0.0 ? 0.0 : de == 0.0 ? 1.0e18 : "
                        "clamp((s + fo.x) / de, 0.0, 1.0);\n"
                        "      }\n",
                     L + HLE_FFHW_L_SPOT, L + HLE_FFHW_L_SPOT, L + HLE_FFHW_L_FALLOFF);

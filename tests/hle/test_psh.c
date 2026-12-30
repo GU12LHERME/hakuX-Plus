@@ -67,7 +67,7 @@ static void test_modulate(void)
     HT_CHECK(strstr(buf, "r0 = vec4(0.0, 0.0, 0.0, t0.a)") != NULL);
     k.specular = 1;                                     /* SPECULARENABLE: v1 + r0 */
     HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), NULL) > 0);
-    HT_CHECK(strstr(buf, "clamp(v1.rgb + r0.rgb, 0.0, 1.0), fogf)") != NULL);
+    HT_CHECK(strstr(buf, "clamp(max(v1.rgb, 0.0) + max(r0.rgb, 0.0), 0.0, 1.0), fogf)") != NULL);
     /* no descriptor indexing: every array sized, nothing nonuniform */
     HT_CHECK(hle_glsl_fixed_slots(buf, sizeof(buf)) == strlen(buf));
     HT_CHECK(strstr(buf, "nonuniform") == NULL && strstr(buf, "[]") == NULL);

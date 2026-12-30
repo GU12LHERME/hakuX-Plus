@@ -159,18 +159,24 @@ static void stage(Buf *b, const HlePshKey *k, unsigned s)
         out_expr(e, sizeof(e), ao, k_av[i], b->half);
         put(b, "    %s = clamp(%s, -1.0, 1.0);\n", k_av[i], e);
     }
-    /* outputs: AB bits 4-7, CD bits 0-3, SUM bits 8-11 */
+    /* outputs: AB bits 4-7, CD bits 0-3, SUM bits 8-11; a register more than
+     * one of them names takes CD's value, named or not (a console's pictures:
+     * nxdk_pgraph_tests Combiner SameDestination) */
     static const unsigned k_shift[3] = { 4, 0, 8 };
+    static const char *const k_rcd[3] = { "cd", "cd", "cd" }, *const k_acd[3] = { "acd", "acd", "acd" };
+    const unsigned r3[3] = { ro >> 4 & 15, ro & 15, ro >> 8 & 15 }, a3[3] = { ao >> 4 & 15, ao & 15, ao >> 8 & 15 };
     for (unsigned i = 0; i < 3; i++) {
         const char *d = dst(ro >> k_shift[i]);
         if (d) {
-            put(b, "    %s.rgb = %s;\n", d, k_rv[i]);
+            const bool twice = r3[i] == r3[(i + 1) % 3] || r3[i] == r3[(i + 2) % 3];
+            put(b, "    %s.rgb = %s;\n", d, (twice ? k_rcd : k_rv)[i]);
         }
     }
     for (unsigned i = 0; i < 3; i++) {
         const char *d = dst(ao >> k_shift[i]);
         if (d) {
-            put(b, "    %s.a = %s;\n", d, k_av[i]);
+            const bool twice = a3[i] == a3[(i + 1) % 3] || a3[i] == a3[(i + 2) % 3];
+            put(b, "    %s.a = %s;\n", d, (twice ? k_acd : k_av)[i]);
         }
     }
     if (ro & 0x80000) {                                 /* AB_BLUE_TO_ALPHA */
@@ -198,7 +204,7 @@ static void final_combiner(Buf *b, const HlePshKey *k)
          * SPECULARENABLE, v1 + r0 (clamped), C = fog.rgb, G = r0.a; without
          * fog, D = B (fogf is 1 then) */
         put(b, "  outc = vec4(mix(fogr.rgb, clamp(%s, 0.0, 1.0), fogf), clamp(r0.a, 0.0, 1.0));\n",
-            k->specular ? "v1.rgb + r0.rgb" : "r0.rgb");
+            k->specular ? "max(v1.rgb, 0.0) + max(r0.rgb, 0.0)" : "r0.rgb");
         return;
     }
     put(b, "  {\n    vec4 C0 = col(pc.psc[16]), C1 = col(pc.psc[17]);\n");
@@ -207,8 +213,10 @@ static void final_combiner(Buf *b, const HlePshKey *k)
     put(b, ", 0.0, 1.0);\n    vec3 F = clamp(");
     in_expr(b, (efg >> 16) & 0xFF, false, false);
     put(b, ", 0.0, 1.0);\n    vec4 efp = vec4(E * F, 0.0);\n");
+    /* each at least 0, the sum up to 2 (without the clamp) */
     put(b, "    vec4 v1r0 = vec4(%s + %s, 0.0);\n",
-        (efg & 0x40) ? "(1.0 - v1.rgb)" : "v1.rgb", (efg & 0x20) ? "(1.0 - r0.rgb)" : "r0.rgb");
+        (efg & 0x40) ? "(1.0 - clamp(v1.rgb, 0.0, 1.0))" : "clamp(v1.rgb, 0.0, 1.0)",
+        (efg & 0x20) ? "(1.0 - clamp(r0.rgb, 0.0, 1.0))" : "clamp(r0.rgb, 0.0, 1.0)");
     if (efg & 0x80) {
         put(b, "    v1r0 = clamp(v1r0, 0.0, 1.0);\n");
     }
@@ -216,7 +224,7 @@ static void final_combiner(Buf *b, const HlePshKey *k)
     for (unsigned i = 0; i < 4; i++) {
         put(b, "    vec3 %c = clamp(", k_v[i]);
         in_expr(b, (abcd >> (24 - 8 * i)) & 0xFF, false, true);
-        put(b, ", 0.0, 1.0);\n");
+        put(b, ", 0.0, %s);\n", (abcd >> (24 - 8 * i) & 0xF) == 14 ? "2.0" : "1.0");
     }
     put(b, "    float G = clamp(");
     in_expr(b, (efg >> 8) & 0xFF, true, true);
@@ -438,7 +446,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     /* vertex fog: a NaN factor (D3D's linear scale / bias are -inf, NaN when
      * FOGSTART == FOGEND: Otogi's characters) is 1, unfogged, as the NV2A
      * shows them (its min / max keep the number) */
-    case 1:  put(&b, "  float fogf = isnan(vFog) ? 1.0 : clamp(vFog, 0.0, 1.0);\n"); break;
+    case 1:  put(&b, "  float fogf = !(abs(vFog) <= 1.0e30) ? 1.0 : clamp(vFog, 0.0, 1.0);\n"); break;
     /* the table modes too: the NV2A's linear mode is the same hardware
      * (push-buffer mode decodes D3D's vertex fog as linear, p0 1 / p1 1), so
      * Otogi 2's NaN fog coordinates turned every surface the fog colour */
@@ -454,7 +462,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
         /* a NaN or infinite distance: 1 under the linear and exp modes, 0,
          * all fog, under the others (a console's pictures: Fog inf coord,
          * Fog exceptional value) */
-        put(&b, "  fogf = isnan(fogf) ? %s : clamp(fogf, 0.0, 1.0);\n",
+        put(&b, "  fogf = !(abs(vFog) <= 1.0e30) || isnan(fogf) ? %s : clamp(fogf, 0.0, 1.0);\n",
             k->fog == 3 || (k->fog == 2 && k->fog_abs) ? "0.0" : "1.0");
     }
     put(&b, "  vec4 fogr = vec4(col(pc.fog_color).rgb, fogf);\n"

@@ -154,8 +154,49 @@ typedef struct PbTex {
     uint32_t pal_hash;
     uint64_t checked;                   /* the epoch it was last checked at */
     uint64_t edge_hash[2];              /* its bytes on its first and last pages, at definition */
+    uint64_t seq;                       /* g_taken.seq when it was last checked (mem_take) */
     bool ok;                            /* defined (else it can't be: not again) */
 } PbTex;
+
+/* hakuX Plus: hle_mem_written() tells of a page's writes once, to whoever
+ * asks first: a texture defined again after the title wrote it left the
+ * others over its pages (the same texels under another format, a small
+ * texture beside it on its page) unaware of theirs, stale till the next
+ * write. The pages whose writes were taken so, by a clock; each texture
+ * asks what was taken since it last looked (tex_written). */
+static struct {
+    uint64_t seq;
+    uint64_t page[128 * 256], block[128 * 4];   /* 128 MB of pages, of 64 each */
+} g_taken;
+
+static bool mem_take(uint32_t pa, uint32_t len)
+{
+    const bool w = hle_mem_written(pa, len);
+    if (w && len) {
+        const uint32_t n = ARRAY_SIZE(g_taken.page);
+        g_taken.seq++;
+        for (uint32_t p = pa >> 12; p <= (pa + len - 1) >> 12 && p < n; p++) {
+            g_taken.page[p] = g_taken.block[p / 64] = g_taken.seq;
+        }
+    }
+    return w;
+}
+
+static bool taken_since(uint32_t pa, uint32_t len, uint64_t seq)
+{
+    if (seq >= g_taken.seq || !len) {
+        return false;
+    }
+    const uint32_t n = ARRAY_SIZE(g_taken.page), last = MIN((pa + len - 1) >> 12, n - 1);
+    for (uint32_t p = pa >> 12; p <= last; p++) {
+        if (g_taken.block[p / 64] <= seq) {
+            p |= 63;                    /* none of the block's */
+        } else if (g_taken.page[p] > seq) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static struct {
     bool on, device;
@@ -197,6 +238,7 @@ static struct {
     uint64_t shown_written;             /* ... its written then */
     uint64_t wseq;                      /* draws, clears and copies into objects */
     PbObj *rt_obj;                      /* the bound colour target's */
+    bool ds_fresh;                      /* no depth written since the target's bind or the swap */
     bool rt_fresh;                      /* no clear or draw into it since its bind, the last
                                            swap or the last pass (rt_first_write) */
     PbObj *ds_obj;                      /* the bound depth target's (ds_written) */
@@ -751,7 +793,7 @@ static uint32_t object(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_t w, u
     c->s = o->d;
     hle_fe_commit();
     if (pitch) {
-        hle_mem_written(pa, pitch * h);     /* CPU writes from now on (rt_cpu_sync) */
+        mem_take(pa, pitch * h);            /* CPU writes from now on (rt_cpu_sync) */
         obj_edges_set(o);
         restored_pixels(o);
     }
@@ -799,6 +841,8 @@ static PbObj *obj_of(uint32_t id)
 }
 
 static uint64_t span_hash(uint32_t pa, uint32_t len);
+static bool obj_written(const PbObj *o);
+static void obj_edges_set(PbObj *o);
 
 /* The bound depth target was (or may have been) written: its written, as a
  * colour target's at its draws (zread: the memory's last writer). */
@@ -811,6 +855,13 @@ static void ds_written(void)
         g_pd.ds_obj = obj_of(g_pd.ds);  /* its slot was reused */
     }
     if (g_pd.ds_obj) {
+        if (g_pd.ds_fresh) {            /* the title's writes before this draw are not after it */
+            g_pd.ds_fresh = false;
+            if (g_pd.ds_obj->d.pitch) {
+                obj_written(g_pd.ds_obj);
+                obj_edges_set(g_pd.ds_obj);
+            }
+        }
         g_pd.ds_obj->written = ++g_pd.wseq;
     }
 }
@@ -844,9 +895,9 @@ static bool span_written(uint32_t lo, uint32_t len, const uint64_t h[2])
         whole = e && !strcmp(e, "0");
     }
     if (whole) {
-        return hle_mem_written(lo, len);
+        return mem_take(lo, len);
     }
-    const bool mid = pl > p0 + 4096 && hle_mem_written(p0 + 4096, pl - p0 - 4096);
+    const bool mid = pl > p0 + 4096 && mem_take(p0 + 4096, pl - p0 - 4096);
     const bool first = edge_dirty(p0) && span_hash(lo, MIN(hi, p0 + 4096) - lo) != h[0];
     const bool last = pl != p0 && edge_dirty(pl) && span_hash(pl, hi - pl) != h[1];
     return mid || first || last;
@@ -1219,6 +1270,7 @@ static void sync_rt(void)
         hle_fe_commit();
         rt_cpu_sync(rt);
         g_pd.rt_fresh = true;
+        g_pd.ds_fresh = true;
         g_pd.vp_key[0] = g_pd.vp_key[1] = ~0u;
     }
     if (rt && covers_display(g_pd.rt_obj)) {
@@ -2571,7 +2623,7 @@ void hle_pbd_blit(uint32_t dbase, uint32_t dp, uint32_t ox, uint32_t oy, uint32_
          * next draw, over all the GPU had drawn around them */
         const uint32_t p0 = dd->d.pa & ~4095u, pl = (dd->d.pa + dd->d.pitch * dd->d.h - 1) & ~4095u;
         if (pl > p0 + 4096) {
-            hle_mem_written(p0 + 4096, pl - p0 - 4096);
+            mem_take(p0 + 4096, pl - p0 - 4096);
         }
         obj_edges_set(dd);
     }
@@ -2795,7 +2847,7 @@ static uint32_t zread(uint32_t pa, uint32_t w, uint32_t h, const uint8_t map[4],
      * depth image instead, they were 0xFFFFFF00, a yellow screen) */
     {
         const uint32_t len = w * bpp * h;
-        if (fresh ? hle_mem_written(pa, len) : span_written(pa, len, g_pd.zr[i].edge_hash)) {
+        if (fresh ? mem_take(pa, len) : span_written(pa, len, g_pd.zr[i].edge_hash)) {
             const HleRect r = { 0, 0, (int32_t)w, (int32_t)h };
             const int32_t pt[1][2] = { { 0, 0 } };
             hle_res_upload(g_pd.zr[i].id, pa, w * bpp, 1, &r, pt);
@@ -2846,15 +2898,20 @@ static bool edge_dirty(uint32_t page)
     return hle_host_mem_dirty((uint32_t)(hle_ram_addr_base() + page));
 }
 
-static bool tex_written(const PbTex *t)
+static bool tex_written(PbTex *t)
 {
     if (!t->bytes) {
         return false;
     }
     const uint32_t lo = t->pa, hi = lo + t->bytes, p0 = lo & ~4095u, pl = (hi - 1) & ~4095u;
-    const bool mid = pl > p0 + 4096 && hle_mem_written(p0 + 4096, pl - p0 - 4096);
-    const bool first = edge_dirty(p0) && span_hash(lo, MIN(hi, p0 + 4096) - lo) != t->edge_hash[0];
-    const bool last = pl != p0 && edge_dirty(pl) && span_hash(pl, hi - pl) != t->edge_hash[1];
+    const uint64_t seq = t->seq;
+    bool mid = pl > p0 + 4096 && mem_take(p0 + 4096, pl - p0 - 4096);
+    mid = mid || (pl > p0 + 4096 && taken_since(p0 + 4096, pl - p0 - 4096, seq));
+    const bool first = (edge_dirty(p0) || taken_since(p0, 1, seq)) &&
+                       span_hash(lo, MIN(hi, p0 + 4096) - lo) != t->edge_hash[0];
+    const bool last = pl != p0 && (edge_dirty(pl) || taken_since(pl, 1, seq)) &&
+                      span_hash(pl, hi - pl) != t->edge_hash[1];
+    t->seq = g_taken.seq;
     return mid || first || last;
 }
 
@@ -2917,7 +2974,7 @@ static uint32_t target_part(uint32_t pa, uint32_t code, const HleFmtInfo *fi, ui
     c->nrects = 1;
     c->rect[0] = (HleRect){ (int32_t)x, (int32_t)y, (int32_t)(x + w), (int32_t)(y + h) };
     hle_fe_commit();
-    hle_mem_written(pa, pitch * h);         /* the image holds the copy, not the memory */
+    mem_take(pa, pitch * h);                /* the image holds the copy, not the memory */
     dst->written = ++g_pd.wseq;
     coh_drawn(dst);
     return dst->id;
@@ -2937,7 +2994,9 @@ static bool reused_memory(PbObj *o, const HleFmtInfo *oi, const HleFmtInfo *fi, 
     if (!fi || !o->d.pitch || coh_managed(o, &len)) {
         return false;
     }
-    if ((fi->flags & HLE_FI_LIN) && oi->bpp == fi->bpp && o->d.pitch == pitch &&
+    /* a depth target's image takes nothing from its memory: written by the
+     * title since its last draw, a depth texture is the memory's */
+    if (!(oi->flags & HLE_FI_DEPTH) && (fi->flags & HLE_FI_LIN) && oi->bpp == fi->bpp && o->d.pitch == pitch &&
         (h <= o->d.h || o->d.pitch * o->d.h > WRITEBACK_MAX)) {
         return false;
     }
@@ -3112,7 +3171,8 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         t->bytes = bytes;
         t->pal_hash = pal_hash;
         if (t->ok) {
-            hle_mem_written(pa, bytes);             /* clean from this definition on */
+            mem_take(pa, bytes);                    /* clean from this definition on */
+            t->seq = g_taken.seq;
             tex_edges_set(t);
             mem_supersedes(pa, bytes);
             g_pd.tex_defs++;
@@ -5282,7 +5342,7 @@ static void coh_to_display(PbObj *x, bool clear)
     if (coh_len(x, &len)) {
         hle_barrier_unguard(x->d.pa, len);
         if (clear && x->d.pitch) {
-            hle_mem_written(x->d.pa, len);
+            mem_take(x->d.pa, len);
             obj_edges_set(x);
         }
     }

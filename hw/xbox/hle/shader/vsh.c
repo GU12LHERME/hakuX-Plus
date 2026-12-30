@@ -140,11 +140,11 @@ static void out_write(Buf *b, const Nv2aVshOutput *o, const char *val, bool *fog
         break;
     case NV2ART_OUTPUT:
         if (m[0] && (o->index & 15) == 5) {
-            /* oFog: the fog coordinate is x, which takes the first component
-             * of the mask (a ".w" write lands in x, a full one's x): a
-             * console's pictures (nxdk_pgraph_tests Fog coord vec4) */
+            /* oFog: the fog coordinate is the result's first component,
+             * whatever the mask (an assembler's ".zw" source is zwww: its z;
+             * a console's pictures, nxdk_pgraph_tests Fog coord vec4) */
             *fogw = true;
-            put(b, "    oFog.x = %s.%c;\n", val, m[0]);
+            put(b, "    oFog.x = %s.x;\n", val);
         } else if (m[0]) {
             put(b, "    %s.%s = %s.%s;\n", k_out[o->index & 15], m, val, m);
         }
@@ -333,8 +333,9 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
      * Halo draws its Bink movies with fog enabled through a program writing
      * no oFog, and they show on the console. */
     if (fogw) {
-        /* (an infinite distance: as a NaN one, psh.c's factor for it) */
-        put(&b, "  vFog = isinf(oFog.x) ? uintBitsToFloat(0x7FC00000u) : oFog.x;\n");
+        /* an infinite or NaN distance: one past any other, psh.c's factor
+         * for it (by its bits: isnan is the compiler's to drop) */
+        put(&b, "  vFog = (floatBitsToUint(oFog.x) & 0x7F800000u) == 0x7F800000u ? 1.0e36 : oFog.x;\n");
     } else {
         put(&b, "  vFog = %s;\n", k->fog_table ? "carry.x" : "1.0");
     }
