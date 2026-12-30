@@ -5,13 +5,15 @@
  * the signal handler (core/mmio.c): a few microseconds each, and DirectSound
  * makes thousands a second (the APU's voice methods). The guest instruction
  * that faulted becomes a hooked address instead: its block is translated
- * again with an exit to the kernel before it, and the kernel emulates the
- * move (MOV/MOVZX between a register or immediate and memory) against the
- * device directly, or the compare (TEST/CMP of memory with an immediate:
- * the flags from the register's value). An instruction that turns out to touch ordinary memory,
- * or isn't a move this decodes, goes back to running as translated.
+ * again with an exit to the kernel before it, and the kernel emulates it
+ * against the device directly: a move (MOV, MOVZX, MOVSX between a register
+ * or immediate and memory), or an integer operation with one operand in
+ * memory (ADD to CMP, TEST, INC, DEC, with a register or an immediate). One
+ * that turns out to touch ordinary memory, or that this doesn't decode, goes
+ * back to running as translated.
  */
 #include "native/kernel/kernel.h"
+#include "native/kernel/x86alu.h"
 #include "native/core/mmio.h"
 
 #define SITES      4096u
@@ -134,8 +136,9 @@ typedef struct Op {
     bool imm;         /* a store of imm */
     uint32_t immv;
     int reg;          /* the register operand (x86 encoding), -1 for moffs (EAX) */
-    bool zx;          /* MOVZX */
-    int cmp;          /* 1 TEST, 2 CMP: memory against immv, the flags set */
+    bool zx, sx;      /* MOVZX, MOVSX */
+    int alu;          /* an operation (NC_ALU_*) of memory and reg or immv, the flags set; -1: a move */
+    bool to_reg;      /* its result goes to reg (reg op memory), not to memory */
     uint32_t addr;
 } Op;
 
@@ -205,8 +208,20 @@ static bool decode(NcKernel *k, NcFrame *f, const uint8_t *p, Op *op)
         }
     }
     memset(op, 0, sizeof(*op));
+    op->alu = -1;
     const uint8_t opc = p[i++];
     unsigned mlen;
+    if (opc < 0x40 && (opc & 7) < 4) {          /* ADD OR ADC SBB AND SUB XOR CMP: memory and a register */
+        if (!modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
+            return false;
+        }
+        op->alu = opc >> 3;
+        op->to_reg = opc & 2;
+        op->bytes = (opc & 1) ? (op16 ? 2 : 4) : 1;
+        op->addr += seg;
+        op->len = i + mlen;
+        return true;
+    }
     switch (opc) {
     case 0x8B: case 0x89: case 0x8A: case 0x88:
         if (!modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
@@ -226,15 +241,33 @@ static bool decode(NcKernel *k, NcFrame *f, const uint8_t *p, Op *op)
         op->immv = op->bytes == 1 ? p[i] : op->bytes == 2 ? (uint32_t)p[i] | (uint32_t)p[i + 1] << 8 : rd32(p + i);
         i += op->bytes;
         break;
-    case 0xF7: case 0xF6:                       /* TEST r/m, imm */
-    case 0x81: case 0x83: case 0x80: {          /* CMP r/m, imm */
-        const unsigned ext = (p[i] >> 3) & 7;
-        const bool test = opc == 0xF7 || opc == 0xF6;
-        if ((test ? ext != 0 : ext != 7) || !modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
+    case 0x84: case 0x85:                       /* TEST r/m, r */
+        if (!modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
             return false;
         }
         i += mlen;
-        op->cmp = test ? 1 : 2;
+        op->alu = NC_ALU_TEST;
+        op->bytes = (opc & 1) ? (op16 ? 2 : 4) : 1;
+        break;
+    case 0xFE: case 0xFF:                       /* INC, DEC r/m */
+        if (((p[i] >> 3) & 7) > 1 || !modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
+            return false;
+        }
+        op->alu = ((p[i] >> 3) & 7) ? NC_ALU_DEC : NC_ALU_INC;
+        i += mlen;
+        op->imm = true;
+        op->bytes = (opc & 1) ? (op16 ? 2 : 4) : 1;
+        break;
+    case 0xF7: case 0xF6:                       /* TEST r/m, imm */
+    case 0x81: case 0x83: case 0x80: {          /* ADD to CMP r/m, imm */
+        const unsigned ext = (p[i] >> 3) & 7;
+        const bool test = opc == 0xF7 || opc == 0xF6;
+        if ((test && ext != 0) || !modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
+            return false;
+        }
+        op->alu = test ? NC_ALU_TEST : (int)ext;
+        op->imm = true;
+        i += mlen;
         op->bytes = opc == 0xF6 || opc == 0x80 ? 1 : op16 ? 2 : 4;
         if (opc == 0x83) {
             op->immv = (uint32_t)(int32_t)(int8_t)p[i];     /* sign-extended */
@@ -259,18 +292,19 @@ static bool decode(NcKernel *k, NcFrame *f, const uint8_t *p, Op *op)
         op->bytes = (opc & 1) ? (op16 ? 2 : 4) : 1;
         break;
     case 0x0F:
-        if (p[i] != 0xB6 && p[i] != 0xB7) {
+        if ((p[i] & 0xF6) != 0xB6) {            /* B6 B7 MOVZX, BE BF MOVSX */
             return false;
         }
-        op->bytes = p[i] == 0xB6 ? 1 : 2;
+        op->sx = p[i] & 8;
+        op->zx = !op->sx;
+        op->bytes = (p[i] & 1) ? 2 : 1;
         i++;
         if (!modrm_addr(f, p + i, &mlen, &op->addr, &op->reg)) {
             return false;
         }
         i += mlen;
-        op->zx = true;
         if (op16) {
-            return false; /* MOVZX r16: not worth it */
+            return false; /* a 16-bit result: not worth it */
         }
         break;
     default:
@@ -304,27 +338,33 @@ static void set_reg(NcFrame *f, int reg, unsigned bytes, uint32_t v)
     }
 }
 
-/* EFLAGS after TEST (a & b) or CMP (a - b) of bytes-wide values: CF PF AF
- * ZF SF OF set as the x86 does (AF clear after TEST), the rest kept. D3D's
- * write-back cache flush polls its register with TEST (0x3aa330 in
- * Crimson Sea), once per push-buffer trap. */
-static uint32_t cmp_flags(uint32_t old, int kind, uint32_t a, uint32_t b, unsigned bytes)
+/* An operation on a register of a device: D3D's write-back cache flush polls
+ * its register with TEST (0x3aa330 in Crimson Sea) once per push-buffer
+ * trap; others compare a FIFO's GET with their PUT, or set a bit in place. */
+static bool alu(NcFrame *f, const Op *op, uint32_t eip)
 {
-    const uint32_t mask = bytes == 4 ? 0xFFFFFFFFu : (1u << (8 * bytes)) - 1;
-    const uint32_t sign = 1u << (8 * bytes - 1);
-    a &= mask;
-    b &= mask;
-    const uint32_t r = kind == 1 ? a & b : (a - b) & mask;
-    uint32_t fl = 0;
-    if (kind == 2) {
-        fl |= a < b ? 0x001u : 0;                       /* CF: a borrow */
-        fl |= ((a ^ b) & (a ^ r) & sign) ? 0x800u : 0;  /* OF */
-        fl |= ((a ^ b ^ r) & 0x10) ? 0x010u : 0;        /* AF */
+    uint64_t v = 0;
+    if (!nc_mmio_access(op->addr, op->bytes, false, &v)) {
+        return false;
     }
-    fl |= __builtin_parity(r & 0xFF) ? 0 : 0x004u;      /* PF: even parity */
-    fl |= r ? 0 : 0x040u;                               /* ZF */
-    fl |= (r & sign) ? 0x080u : 0;                      /* SF */
-    return (old & ~0x8D5u) | fl;
+    const uint32_t mem = (uint32_t)v, other = op->imm ? op->immv : get_reg(f, op->reg, op->bytes);
+    uint32_t fl = nc_frame_eflags(f);
+    const uint32_t r = op->to_reg ? nc_x86_alu(op->alu, other, mem, op->bytes, &fl) :
+                                    nc_x86_alu(op->alu, mem, other, op->bytes, &fl);
+    if (nc_x86_alu_writes(op->alu)) {
+        if (op->to_reg) {
+            set_reg(f, op->reg, op->bytes, r);
+        } else {
+            v = r;
+            nc_mmio_access(op->addr, op->bytes, true, &v);
+            if (nc_mmio_take_retry()) {
+                return true;    /* EIP stays: it runs again, interrupts taken between */
+            }
+        }
+    }
+    nc_frame_set_eflags(f, fl);
+    nc_frame_set_eip(f, eip + op->len);
+    return true;
 }
 
 bool nc_x86mmio_hook(NcKernel *k, NcFrame *f, uint32_t eip)
@@ -333,9 +373,23 @@ bool nc_x86mmio_hook(NcKernel *k, NcFrame *f, uint32_t eip)
         return false;
     }
     Op op;
-    if (!decode(k, f, nc_vm_host(k->vm, eip), &op)) {
+    const uint8_t *insn = nc_vm_host(k->vm, eip);
+    if (!decode(k, f, insn, &op)) {
+        /* it faults at each access from its third time here on */
+        const unsigned s = slot_of(eip);
+        if (s < SITES && g_strikes[s] == 0) {
+            nc_log("hakuX-native", "x86mmio: site %08x isn't decoded: %02x %02x %02x %02x %02x %02x %02x %02x", eip,
+                   insn[0], insn[1], insn[2], insn[3], insn[4], insn[5], insn[6], insn[7]);
+        }
         drop_site(k, eip);
         nc_frame_bypass_hook(f);
+        return true;
+    }
+    if (op.alu >= 0) {
+        if (!alu(f, &op, eip)) {
+            drop_site(k, eip);
+            nc_frame_bypass_hook(f);
+        }
         return true;
     }
     const int reg = op.reg < 0 ? NC_EAX : op.reg;
@@ -349,14 +403,11 @@ bool nc_x86mmio_hook(NcKernel *k, NcFrame *f, uint32_t eip)
     if (op.store && nc_mmio_take_retry()) {
         return true;    /* EIP stays: it stores again, interrupts taken between */
     }
-    if (op.cmp) {
-        nc_frame_set_eflags(f, cmp_flags(nc_frame_eflags(f), op.cmp, (uint32_t)v, op.immv, op.bytes));
-        nc_frame_set_eip(f, eip + op.len);
-        return true;
-    }
     if (!op.store) {
         if (op.zx) {
             nc_frame_set_gpr(f, reg, (uint32_t)v);
+        } else if (op.sx) {
+            nc_frame_set_gpr(f, reg, op.bytes == 1 ? (uint32_t)(int32_t)(int8_t)v : (uint32_t)(int32_t)(int16_t)v);
         } else {
             set_reg(f, reg, op.bytes, (uint32_t)v);
         }
