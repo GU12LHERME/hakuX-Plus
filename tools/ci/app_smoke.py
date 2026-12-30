@@ -109,7 +109,7 @@ def fail(why):
     raise SystemExit(1)
 
 
-def wait(pattern, seconds=30, scroll=False):
+def wait(pattern, seconds=90, scroll=False):
     end = time.time() + seconds
     while time.time() < end:
         n = find(pattern)

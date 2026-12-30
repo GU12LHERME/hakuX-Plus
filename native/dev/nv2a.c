@@ -69,12 +69,14 @@
 #define NV_PTIMER_TIME_0    0x009400u
 #define NV_PTIMER_TIME_1    0x009410u
 #define NV_PTIMER_ALARM_0   0x009420u
+#define NV_PFB_CFG0         0x100200u
 #define NV_PFB_CSTATUS      0x10020Cu
 #define NV_PFB_WBC          0x100410u
 #define NV_PCRTC_INTR_0     0x600100u
 #define NV_PCRTC_INTR_EN_0  0x600140u
 #define NV_PCRTC_START      0x600800u
 #define NV_PCRTC_RASTER     0x600808u
+#define NV_PRAMDAC_NVPLL_COEFF 0x680500u
 
 #define PMC_INTR_PCRTC   (1u << 24)
 #define PMC_INTR_PTIMER  (1u << 20)
@@ -775,6 +777,10 @@ void nc_dev_nv2a_init(void)
     g_regs = calloc(1, NV2A_SIZE); /* pages are touched only where the guest writes */
     nc_wr32(g_regs + NV_PMC_BOOT_0, 0x02A000A1u);
     nc_wr32(g_regs + NV_PFB_CSTATUS, 64u << 20);
+    /* what nxdk's pbkit asks before it starts: the memory's four partitions and
+     * the core clock, 16.67 MHz * 28 / 2 = 233 MHz */
+    nc_wr32(g_regs + NV_PFB_CFG0, 0x03070103u);
+    nc_wr32(g_regs + NV_PRAMDAC_NVPLL_COEFF, 0x00011C01u);
     char v[PROP_VALUE_MAX] = "";
     hle_prop_get("debug.hakux.nvcensus", v);
     const char *e = getenv("NC_NV2A_CENSUS");

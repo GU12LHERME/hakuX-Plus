@@ -43,7 +43,7 @@ def run(name, iso, seconds=20):
     time.sleep(seconds)
     picture()
     print(sh("ps -A -o PID,RSS,PCPU,NAME | grep hakux"))
-    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | head -45"))
+    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | sed -n "1,2p;25,90p""))
 
 
 def nodes():
@@ -91,7 +91,7 @@ def session(name):
     if not state.endswith(".hxs"):
         print("error: no state saved")
         return
-    sh("logcat -c")
+    sh(f"am force-stop {PKG}; logcat -c")
     print(sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso' --es loadstate '{state}'"))
     time.sleep(12)
     picture()
