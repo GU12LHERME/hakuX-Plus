@@ -3618,6 +3618,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         if ((s->misc & HLE_ST_TWOSIDE) && c->vsh && c->prim >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) {
             k.pk.vol |= HLE_PSH_TWOSIDE;
         }
+        k.pk.vol |= s->misc & HLE_ST_CSC ? HLE_PSH_CSC : s->misc & HLE_ST_CSC_FULL ? HLE_PSH_CSC_FULL : 0;
         for (unsigned st = 0; st < 4; st++) {
             k.pk.alpha_kill |= (c->tex[st] && s->tss[st][TSS_ALPHAKILL] != 0) << st;
             const uint32_t ckop = s->tss[st][TSS_COLORKEYOP] & 3;
@@ -4218,7 +4219,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     if (g_hvk.caps.wide_lines) {
         const bool line = c->prim == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || c->prim == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
         const float *lr = g_hvk.props.limits.lineWidthRange;
-        const float lw = line ? MAX(s->lwidth, 8u) / 8.0f * (float)rs : g_rec.valid ? g_rec.lwidth : 1.0f;
+        const float lw = line ? MAX(HLE_ST_LWIDTH(s->misc), 8u) / 8.0f * (float)rs : g_rec.valid ? g_rec.lwidth : 1.0f;
         const float w = MIN(MAX(lw, lr[0]), lr[1]);
         if (REC_CHANGED(lwidth, w)) {
             T.vkCmdSetLineWidth(cb, w);

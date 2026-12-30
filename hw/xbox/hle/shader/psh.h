@@ -80,8 +80,8 @@ typedef struct HlePshKey {
                                            coordinates' r; HLE_PSH_RECT: the stage the
                                            push block's fog.w names has its linear
                                            texture kept to its own size, part of a
-                                           larger surface (ff.h HLE_NVRECT_GLSL); bits
-                                           6-7 free */
+                                           larger surface (ff.h HLE_NVRECT_GLSL);
+                                           HLE_PSH_CSC, _FULL */
     uint8_t wbuf;                       /* W-buffering: depth = vW (HLE_WBUF_*_GLSL) */
     uint8_t fbfetch;                    /* stages (bits 0-3) whose texture is the colour
                                            target drawn into: its pixel, read as the
@@ -101,6 +101,8 @@ typedef struct HlePshKey {
     uint32_t ckey[4];
 } HlePshKey;
 #define HLE_PSH_TWOSIDE 0x20u           /* HlePshKey.vol: a back face's colours are the back ones */
+#define HLE_PSH_CSC 0x40u               /* HlePshKey.vol: the colour is Y Cb Cr (D3DRS_YUVENABLE), RGB */
+#define HLE_PSH_CSC_FULL 0x80u          /* ... after the combiners and the fog; of the full range */
 #define HLE_PSH_RECT 0x10u              /* HlePshKey.vol: a linear texture kept to its size */
 
 /* Key from the render-state array (rs[0..56] = the pixel-shader block). */

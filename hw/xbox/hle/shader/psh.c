@@ -631,6 +631,15 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     }
     final_combiner(&b, k);
     put(&b, "  outc = clamp(outc, 0.0, 1.0);\n");
+    if (k->vol & HLE_PSH_CSC) {             /* BT.601, video range */
+        put(&b, "  { vec3 y = outc.rgb - vec3(16.0, 128.0, 128.0) / 255.0;\n"
+                "    outc.rgb = clamp(1.164383 * y.r + vec3(1.596027 * y.b, -0.391762 * y.g - 0.812968 * y.b,\n"
+                "                                           2.017232 * y.g), 0.0, 1.0); }\n");
+    } else if (k->vol & HLE_PSH_CSC_FULL) {
+        put(&b, "  { vec3 y = outc.rgb - vec3(0.0, 128.0, 128.0) / 255.0;\n"
+                "    outc.rgb = clamp(y.r + vec3(1.402 * y.b, -0.344136 * y.g - 0.714136 * y.b, 1.772 * y.g),\n"
+                "                     0.0, 1.0); }\n");
+    }
     if (k->alpha_test && k->alpha_func < 8) {
         put(&b, "  { float a = floor(clamp(outc.a, 0.0, 1.0) * 255.0 + 0.5), r = floor(pc.alpha_ref * 255.0 + 0.5); if (!(%s)) discard; }\n",
             k_cmp[k->alpha_func]);

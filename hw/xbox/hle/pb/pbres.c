@@ -198,7 +198,25 @@ static void yuv_convert(const uint8_t *src, uint32_t pitch, uint32_t w, uint32_t
     }
 }
 
-/* A YUY2 / UYVY texture's texels converted to A8R8G8B8 into the arena as
+/* The same texels unconverted: Y red, Cb green, Cr blue, as the NV2A's
+ * combiners have them (SET_CONTROL0's conversion is after them, psh.c) */
+static void yuv_unpack(const uint8_t *src, uint32_t pitch, uint32_t w, uint32_t h, bool uyvy,
+                       uint8_t *dst)
+{
+    for (uint32_t y = 0; y < h; y++) {
+        const uint8_t *l = src + y * pitch;
+        uint8_t *q = dst + y * w * 4;
+        for (uint32_t x = 0; x + 1 < w; x += 2, l += 4, q += 8) {
+            q[0] = q[4] = uyvy ? l[2] : l[3];
+            q[1] = q[5] = uyvy ? l[0] : l[1];
+            q[2] = uyvy ? l[1] : l[0];
+            q[6] = uyvy ? l[3] : l[2];
+            q[3] = q[7] = 255;
+        }
+    }
+}
+
+/* A YUY2 / UYVY texture's texels unpacked as A8R8G8B8 into the arena as
  * object id's image (HLE_OP_TEX), sent as a linear A8R8G8B8 texture (texel
  * coordinates like the source); false if they can't be. */
 static bool yuv_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d)
@@ -215,10 +233,10 @@ static bool yuv_define(uint32_t id, const uint32_t h5[5], const HleResDesc *d)
     if (off == HLE_ARENA_FULL) {
         return false;
     }
-    yuv_convert(src, pitch, d->w, d->h, d->fmt == HLE_XFMT_UYVY, dst);
+    yuv_unpack(src, pitch, d->w, d->h, d->fmt == HLE_XFMT_UYVY, dst);
     static unsigned s_logged;
-    if (s_logged++ < 4) {               /* movies: when their frames start converting */
-        hle_log("hakuX-hle-front", "YUV texture %u: %ux%u %s converted (#%u of 4 logged)", id,
+    if (s_logged++ < 4) {               /* movies: when their frames start */
+        hle_log("hakuX-hle-front", "YUV texture %u: %ux%u %s (#%u of 4 logged)", id,
                 d->w, d->h, d->fmt == HLE_XFMT_UYVY ? "UYVY" : "YUY2", s_logged);
     }
     HleCmdTex *c = hle_fe_begin(HLE_OP_TEX, sizeof(*c));
@@ -616,7 +634,7 @@ uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], unsigned signs,
     }
     *bytes = ri.bytes;
     if (d.fmt == HLE_XFMT_YUY2 || d.fmt == HLE_XFMT_UYVY) {
-        return yuv_define(id, h5, &d) ? id : 0;        /* movies: converted to A8R8G8B8 */
+        return yuv_define(id, h5, &d) ? id : 0;        /* movies */
     }
     return tex_define(id, h5, &d, &ri, signs, pal, npal) ? id : 0;
 }

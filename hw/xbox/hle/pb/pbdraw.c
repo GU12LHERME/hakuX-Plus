@@ -1271,12 +1271,54 @@ static void sync_rt(void)
  * whose memory is newer than its image another way (a copy into it, a twin's
  * landing, a device: coh_mem_newer) gets that memory too; full: the write is
  * a clear of all of it, which needs none of it. */
+/* hakuX Plus: the same memory under the 32-bit format's other name (A8R8G8B8,
+ * X8R8G8B8: a title that takes its frame buffer's alpha for some passes) is
+ * another object, with an image of its own: what was drawn through it since
+ * goes into o's before o is drawn into. The two are one memory to the NV2A. */
+static void alias_carry(PbObj *o)
+{
+    const uint32_t f = o->d.xfmt;
+    const uint32_t alt = f == HLE_XFMT_A8R8G8B8 ? HLE_XFMT_X8R8G8B8 : f == HLE_XFMT_X8R8G8B8 ? HLE_XFMT_A8R8G8B8 :
+                         f == HLE_XFMT_LIN_A8R8G8B8 ? HLE_XFMT_LIN_X8R8G8B8 :
+                         f == HLE_XFMT_LIN_X8R8G8B8 ? HLE_XFMT_LIN_A8R8G8B8 : 0;
+    PbObj *from = NULL;
+    for (unsigned i = 0; alt && i < g_pd.nobjs; i++) {
+        PbObj *t = &g_pd.objs[i];
+        if (t->d.pa == o->d.pa && t->d.xfmt == alt && t->d.pitch == o->d.pitch && t->d.w == o->d.w &&
+            (t->d.pitch || t->d.h == o->d.h) && !t->cube && !t->d.parent && !o->d.parent &&
+            t->written > o->written && (!from || t->written > from->written)) {
+            from = t;
+        }
+    }
+    if (!from || obj_superseded(from) || coh_mem_newer(from)) {
+        return;                             /* none, or the memory has newer: coh_first_write */
+    }
+    rt_cpu_sync(from->id);
+    HleCmdCopy *c = begin(HLE_OP_COPY, sizeof(*c));
+    memset(c, 0, sizeof(*c));
+    c->src = from->id;
+    c->dst = o->id;
+    c->nrects = 1;
+    c->rect[0] = (HleRect){ 0, 0, (int32_t)o->d.w, (int32_t)MIN(o->d.h, from->d.h) };
+    hle_fe_commit();
+    o->written = ++g_pd.wseq;
+    coh_drawn(o);
+    static unsigned s_logged;
+    if (s_logged++ < 8) {
+        hle_log("hakuX-hle-pb", "surface %u takes surface %u's image: %08x %ux%u, format %02x drawn as %02x",
+                o->id, from->id, o->d.pa, o->d.w, o->d.h, alt, f);
+    }
+}
+
 static void rt_first_write(bool full)
 {
     if (g_pd.rt_fresh) {
         g_pd.rt_fresh = false;
         PbObj *o = obj_of(g_pd.rt);
         if (o) {
+            if (!full) {
+                alias_carry(o);
+            }
             coh_first_write(o, full);
         }
     }
@@ -2523,6 +2565,16 @@ void hle_pbd_blit(uint32_t dbase, uint32_t dp, uint32_t ox, uint32_t oy, uint32_
     const int32_t pt[1][2] = { { (int32_t)ox, (int32_t)oy } };
     hle_res_upload(dst, dbase, dp, 1, &r, pt);
     dd->written = ++g_pd.wseq;
+    if (!kept) {
+        /* hakuX Plus: the blit's rows are in the image; taken for the CPU's
+         * writes, they had the whole target uploaded from its memory at the
+         * next draw, over all the GPU had drawn around them */
+        const uint32_t p0 = dd->d.pa & ~4095u, pl = (dd->d.pa + dd->d.pitch * dd->d.h - 1) & ~4095u;
+        if (pl > p0 + 4096) {
+            hle_mem_written(p0 + 4096, pl - p0 - 4096);
+        }
+        obj_edges_set(dd);
+    }
     if (kept) {
         const uint64_t was = dd->synced;
         coh_synced(dd, len);                /* the copy's bytes are the image's too */
@@ -4898,6 +4950,9 @@ uint64_t hle_pbd_copy_begin(uint32_t slo, uint32_t sp, uint32_t dlo, uint32_t dp
     uint32_t len;
     PbObj *rd = dbase && g_pd.device ? obj_of(object_at(dbase)) : NULL;
     if (rd && (!rd->d.pitch || !coh_managed(rd, &len))) {
+        if (rd->d.pitch) {
+            rt_cpu_sync(rd->id);            /* what the CPU wrote there before (hle_pbd_blit) */
+        }
         rd = NULL;
     }
     const uint64_t back = !dbase && g_pd.device ? copy_reads_back(s0, s1) : 0;

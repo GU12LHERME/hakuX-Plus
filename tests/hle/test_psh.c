@@ -294,6 +294,7 @@ static void test_signs(void)
         hle_psh_key(rs, &k);
         k.fog = m % 5;
         k.fog_abs = m >> 2;
+        k.vol = m & 2 ? HLE_PSH_CSC : m & 4 ? HLE_PSH_CSC_FULL : 0;
         k.signs = m & 1 ? 0xE : 0;
         HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
         snprintf(name, sizeof(name), "psh_dot%u", m);
