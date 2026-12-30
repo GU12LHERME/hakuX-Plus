@@ -6,7 +6,7 @@
  * - skinning blends the position and normal over model-view matrices 0..n-1
  *   (and their inverses), the last weight generated (1 - the others) in the
  *   "G" modes; without skinning the composite matrix includes model-view;
- * - lighting in eye space, the registers D3D's products: light colours
+ * - lighting in eye space (both faces' with SET_LIGHT_TWO_SIDE_ENABLE), the registers D3D's products: light colours
  *   premultiplied by the material where its source is the material, the
  *   scene ambient (with the emission) and material emission registers
  *   reused for the vertex-colour sources;
@@ -77,6 +77,7 @@ static void skinning(Buf *b, const HleFfhwKey *k)
 
 static void texgen(Buf *b, const HleFfhwKey *k)
 {
+    const char *view = k->texgen_inf ? "vec3(0.0, 0.0, 1.0)" : "normalize(tPos.xyz)";
     for (unsigned s = 0; s < 4; s++) {
         put(b, "    oT%u = v%u;\n", s, 9 + s);
         for (unsigned j = 0; j < 4; j++) {
@@ -87,11 +88,11 @@ static void texgen(Buf *b, const HleFfhwKey *k)
             } else if (g == HLE_FFHW_TG_OBJECT) {
                 put(b, "    oT%u.%c = dot(c[%u], pos);\n", s, c, plane);
             } else if (g == HLE_FFHW_TG_SPHERE && j < 2) {
-                put(b, "    { vec3 r = reflect(normalize(tPos.xyz), tN);\n"
+                put(b, "    { vec3 r = reflect(%s, tN);\n"
                        "      oT%u.%c = r.%c / (2.0 * length(r + vec3(0.0, 0.0, 1.0))) + 0.5; }\n",
-                    s, c, c);
+                    view, s, c, c);
             } else if (g == HLE_FFHW_TG_REFLECTION && j < 3) {
-                put(b, "    oT%u.%c = reflect(normalize(tPos.xyz), tN).%c;\n", s, c, c);
+                put(b, "    oT%u.%c = reflect(%s, tN).%c;\n", s, c, view, c);
             } else if (g == HLE_FFHW_TG_NORMAL && j < 3) {
                 put(b, "    oT%u.%c = tN.%c;\n", s, c, c);
             }
@@ -102,31 +103,72 @@ static void texgen(Buf *b, const HleFfhwKey *k)
     }
 }
 
+/* The part of a lit colour the lights don't make: the scene's ambient register
+ * (D3D folds ambient * material ambient + emissive into it) where the emission
+ * or the ambient source is the material, and the other one's vertex colour
+ * times the emission register; with both from the vertex, the emission
+ * source plus the ambient one times that register. */
+static void unlit(Buf *b, const char *out, const uint8_t *src, unsigned amb, unsigned emi)
+{
+    char a[16];
+    snprintf(a, sizeof(a), "c[%u].w", amb);
+    const char *alpha = src[2] == 1 ? "v3.a" : src[2] == 2 ? "v4.a" : a;
+    if (!src[0] || !src[1]) {
+        put(b, "    %s = vec4(c[%u].rgb, %s);\n", out, amb, alpha);
+        if (src[0] || src[1]) {
+            put(b, "    %s.rgb += %s * c[%u].rgb;\n", out, src_rgb(src[0] ? src[0] : src[1]), emi);
+        }
+    } else {
+        put(b, "    %s = vec4(%s + %s * c[%u].rgb, %s);\n", out, src_rgb(src[0]), src_rgb(src[1]), emi,
+            alpha);
+    }
+}
+
+/* One face's light: n its normal, the colours at c[col] .. c[col + 2], the
+ * specular curve's (L, M, N) at c[par] ((x + L) / (M x + N), of the cosine
+ * between the normal and the half vector: US 6,417,851) */
+static void face_light(Buf *b, const char *n, const char *o0, const char *o1, const uint8_t *src,
+                       unsigned col, unsigned par)
+{
+    put(b, "      if (lit) {\n"
+           "        float nl = max(dot(%s, Ld), 0.0), nh = max(dot(%s, H), 0.0), pf = 0.0;\n"
+           "        if (nl > 0.0 && nh > -c[%u].x) {\n"
+           "          float de = c[%u].y * nh + c[%u].z;\n"
+           "          pf = de == 0.0 ? 10000.0 : de > 0.0 ? clamp((nh + c[%u].x) / de, 0.0, 10000.0) : 0.0;\n"
+           "        }\n"
+           "        %s.rgb += %s * c[%u].rgb * att;\n"
+           "        %s.rgb += %s * c[%u].rgb * (att * nl);\n"
+           "        %s.rgb += %s * c[%u].rgb * (att * pf);\n"
+           "      }\n", n, n, par, par, par, par, o0, src_rgb(src[1]), col, o0, src_rgb(src[2]), col + 1,
+        o1, src_rgb(src[3]), col + 2);
+}
+
+/* The back faces' colours (oB0, oB1) too with two-sided lighting: lit with the
+ * normal turned round, the back lights' colours and the back material; the
+ * vertex colours stay the front ones. */
 static void lighting(Buf *b, const HleFfhwKey *k)
 {
     if (!k->lighting) {
         put(b, "    oD0 = v3;\n    oD1 = v4;\n");
+        put(b, k->two_side ? "    oB0 = vec4(0.0, 0.0, 0.0, 1.0);\n    oB1 = vec4(0.0, 0.0, 0.0, 1.0);\n"
+                           : "    oB0 = v7;\n    oB1 = v8;\n");
         return;
     }
-    const char *alpha = k->src[2] == 1 ? "v3.a" : k->src[2] == 2 ? "v4.a" : "c[%u].w";
-    char a[32];
-    snprintf(a, sizeof(a), alpha, HLE_FFHW_C_AMBIENT);
-    /* the ambient source scaled by the emission register, plus the
-     * emission source (the scene ambient register for the material: D3D
-     * folds ambient * material ambient + emissive into it) */
-    char amb[16];
-    snprintf(amb, sizeof(amb), "c[%u].rgb", HLE_FFHW_C_AMBIENT);
-    put(b, "    oD0 = vec4(%s * c[%u].rgb + %s, %s);\n",
-        k->src[1] == 0 ? amb : src_rgb(k->src[1]), HLE_FFHW_C_EMISSION,
-        k->src[0] == 0 ? amb : src_rgb(k->src[0]), a);
+    unlit(b, "oD0", k->src, HLE_FFHW_C_AMBIENT, HLE_FFHW_C_EMISSION);
     put(b, "    oD1 = vec4(0.0, 0.0, 0.0, v4.a);\n");
-    /* the direction to the eye: the eye position for a local viewer, else
-     * along -z (D3D's eye space looks down +z) */
+    if (k->two_side) {
+        unlit(b, "oB0", k->bsrc, HLE_FFHW_C_BACK_AMBIENT, HLE_FFHW_C_BACK_EMISSION);
+        put(b, "    oB1 = vec4(0.0, 0.0, 0.0, v4.a);\n");
+    } else {
+        put(b, "    oB0 = v7;\n    oB1 = v8;\n");
+    }
+    /* the direction to the eye, for a local viewer (else D3D gives the
+     * infinite lights' half vectors, and the local ones' is the light's) */
     if (k->local_eye) {
         put(b, "    vec3 eyeV = normalize(c[%u].xyz / c[%u].w - tPos.xyz / tPos.w);\n",
             HLE_FFHW_C_EYE, HLE_FFHW_C_EYE);
     } else {
-        put(b, "    vec3 eyeV = vec3(0.0, 0.0, -1.0);\n");
+        put(b, "    vec3 eyeV = vec3(0.0);\n");
     }
     for (unsigned i = 0; i < 8; i++) {
         const unsigned t = k->light[i], L = HLE_FFHW_C_LIGHTS + HLE_FFHW_LIGHT_VEC4 * i;
@@ -134,47 +176,45 @@ static void lighting(Buf *b, const HleFfhwKey *k)
             continue;
         }
         put(b, "    { /* light %u */\n"
-               "      float att = 1.0, nl, nh;\n"
+               "      float att = 1.0;\n"
                "      bool lit = true;\n", i);
         if (t == 1) {
-            put(b, "      vec3 Ld = normalize(c[%u].xyz);\n"
-                   "      nl = max(dot(tN, Ld), 0.0);\n", L + HLE_FFHW_L_DIRECTION);
+            put(b, "      vec3 Ld = normalize(c[%u].xyz);\n", L + HLE_FFHW_L_DIRECTION);
             if (k->local_eye) {
-                put(b, "      nh = max(dot(tN, normalize(Ld + eyeV)), 0.0);\n");
+                put(b, "      vec3 H = normalize(Ld + eyeV);\n");
             } else {
-                put(b, "      nh = max(dot(tN, c[%u].xyz), 0.0);\n", L + HLE_FFHW_L_HALF);
+                put(b, "      vec3 H = c[%u].xyz;\n", L + HLE_FFHW_L_HALF);
             }
         } else {
-            put(b, "      vec3 VP = c[%u].xyz - tPos.xyz / tPos.w;\n"
-                   "      float d = length(VP);\n"
+            put(b, "      vec3 Ld = c[%u].xyz - tPos.xyz / tPos.w;\n"
+                   "      float d = length(Ld);\n"
                    "      lit = d <= c[%u].x;\n"
-                   "      VP = normalize(VP);\n"
+                   "      Ld = normalize(Ld);\n"
                    "      vec3 at = c[%u].xyz;\n"
                    "      att = 1.0 / (at.x + at.y * d + at.z * d * d);\n"
-                   "      nl = max(dot(tN, VP), 0.0);\n"
-                   "      nh = max(dot(tN, normalize(VP + eyeV)), 0.0);\n",
+                   "      vec3 H = normalize(Ld + eyeV);\n",
                 L + HLE_FFHW_L_POSITION, L + HLE_FFHW_L_RANGE, L + HLE_FFHW_L_ATTENUATION);
             if (t == 3) {
-                /* D3D's spot: the direction scaled by 1 / (cos(theta/2) -
-                 * cos(phi/2)), w = -cos(phi/2) times that: rho past the
-                 * outer cone 0, inside the inner one 1, between linear */
-                put(b, "      vec4 sd = c[%u];\n"
-                       "      float inv = 1.0 / length(sd.xyz), cphi = -inv * sd.w;\n"
-                       "      float sdv = dot(sd.xyz, VP), rho = inv * sdv;\n"
-                       "      if (rho <= cphi) att = 0.0;\n"
-                       "      else if (rho <= inv + cphi) att *= sdv + sd.w;\n",
-                    L + HLE_FFHW_L_SPOT);
+                /* the spot: s = direction . L + w, 1 and up inside the inner
+                 * cone, 0 and down outside the outer one; between, the falloff's
+                 * (s + L) / (M s + N) (the same curve as the specular's) */
+                put(b, "      float s = dot(c[%u].xyz, Ld) + c[%u].w;\n"
+                       "      if (s <= 0.0) att = 0.0;\n"
+                       "      else if (s < 1.0) {\n"
+                       "        vec3 fo = c[%u].xyz;\n"
+                       "        float de = fo.y * s + fo.z;\n"
+                       "        att *= s <= -fo.x || de < 0.0 ? 0.0 : de == 0.0 ? 1.0 : "
+                       "clamp((s + fo.x) / de, 0.0, 1.0);\n"
+                       "      }\n",
+                    L + HLE_FFHW_L_SPOT, L + HLE_FFHW_L_SPOT, L + HLE_FFHW_L_FALLOFF);
             }
         }
-        put(b, "      if (lit) {\n"
-               "        float pf = nl == 0.0 || nh == 0.0 ? 0.0 : pow(nh, c[%u].x);\n"
-               "        oD0.rgb += c[%u].rgb * att;\n"
-               "        oD0.rgb += %s * c[%u].rgb * (att * nl);\n"
-               "        oD1.rgb += %s * c[%u].rgb * (att * pf);\n"
-               "      }\n"
-               "    }\n",
-            HLE_FFHW_C_PARAMS, L + HLE_FFHW_L_AMBIENT, src_rgb(k->src[2]), L + HLE_FFHW_L_DIFFUSE,
-            src_rgb(k->src[3]), L + HLE_FFHW_L_SPECULAR);
+        face_light(b, "tN", "oD0", "oD1", k->src, L + HLE_FFHW_L_AMBIENT, HLE_FFHW_C_PARAMS);
+        if (k->two_side) {
+            face_light(b, "-tN", "oB0", "oB1", k->bsrc, HLE_FFHW_C_BACK_LIGHTS + 3 * i,
+                       HLE_FFHW_C_BACK_PARAMS);
+        }
+        put(b, "    }\n");
     }
 }
 
@@ -199,15 +239,19 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
     }
     texgen(&b, &k);
     lighting(&b, &k);
-    put(&b, "    oB0 = v7;\n    oB1 = v8;\n");
     if (!k.specular) {
         put(&b, "    oD1 = vec4(0.0, 0.0, 0.0, 1.0);\n    oB1 = vec4(0.0, 0.0, 0.0, 1.0);\n");
     } else {
         if (!k.separate_spec) {
             if (k.lighting) {
-                put(&b, "    oD0.rgb += oD1.rgb;\n");
+                put(&b, "    oD0.rgb += oD1.rgb;\n    oB0.rgb += oB1.rgb;\n");
             }
             put(&b, "    oD1 = v4;\n");
+            if (!k.two_side) {
+                put(&b, "    oB1 = v8;\n");
+            } else if (k.lighting) {
+                put(&b, "    oB1 = v4;\n");
+            }
         }
         if (!k.alpha_mat_spec) {
             put(&b, "    oD1.a = 1.0;\n    oB1.a = 1.0;\n");
@@ -233,7 +277,7 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
                 "c[%u].z) * c[%u].w + c[%u].w, pmin, pmax); }\n",
             p + 1, p, p, p, p, p + 1, p, p + 1);
     } else {
-        put(&b, "    oPts.x = max(c[%u].z, 1.0);\n", HLE_FFHW_C_PARAMS);
+        put(&b, "    oPts.x = max(c[%u].w, 1.0);\n", HLE_FFHW_C_PARAMS);
     }
     /* screen space: the composite (viewport scale included) over w, plus the
      * viewport offset; w kept for the clip space (as RCC, its reciprocal's
@@ -249,62 +293,4 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
         return 0;
     }
     return hle_vsh_glsl_wrap(vk, body, k.fog != 0, buf, cap);
-}
-
-/* ---- the specular exponent ---- */
-
-/* D3D turns the material's power into six coefficients of the hardware's
- * specular curve; the exponent comes back from the first (and the fourth,
- * the half power's) by piecewise fits over the powers D3D produces (the
- * curve fit of the hardware tests, LLE's pgraph_kelvin_map.c, read as
- * reference). */
-static float fit(float c0, unsigned i)
-{
-    static const struct { double a, b, c; uint8_t ratio; } k_fit[9] = {
-        { 1.000108475163, -9.838607076280, 54.829089549713, 0 },
-        { 1.199164441703, -3.292603784852, 7.799987995214, 0 },
-        { 8.653441252033, 29.189473787191, 43.586027561823, 0 },
-        { -531.307758450301, 117.398468683934, 113.155490738338, 1 },
-        { -4.662713151292, 1.221108944572, 1.217360986939, 1 },
-        { -124.435242105211, 35.401219563514, 35.408114377045, 1 },
-        { 10672560.259502287954, 21565843.555823743343, 10894794.336297152564, 0 },
-        { -51973801.463933646679, -104199997.554352939129, -52225454.356278456748, 0 },
-        { 972270.324080004124, 2025882.096547174733, 1054898.052467488218, 0 },
-    };
-    const double x = c0;
-    return (float)(k_fit[i].ratio ? k_fit[i].a * x / (k_fit[i].b + k_fit[i].c * x)
-                                  : k_fit[i].a + k_fit[i].b * x + k_fit[i].c * x * x);
-}
-
-static float power_of(float c0)
-{
-    /* where each fit starts: the coefficient at powers 1.25, 4, 9, 20, 90,
-     * 375, 650, 1000, 1250 */
-    static const float k_step[9] = {
-        -0.022553957999f, -0.421539008617f, -0.678715527058f, -0.838916420937f,
-        -0.961754500866f, -0.990773200989f, -0.994858562946f, -0.996561050415f,
-        -0.999547004700f,
-    };
-    for (unsigned i = 0; i < 9; i++) {
-        if (c0 > k_step[i]) {
-            return fit(c0, i);
-        }
-    }
-    return 0.0f;
-}
-
-float hle_ffhw_specular_power(const float p[6])
-{
-    if (p[1] > 0.0f && p[2] < 1.0f) {
-        return p[2] - 2.0f * p[0];      /* powers below 1 */
-    }
-    if (p[0] > 0.0f || p[3] > 0.0f) {
-        return 0.0001f;                 /* not D3D's */
-    }
-    const float pw = power_of(p[0]), half = power_of(p[3]);
-    /* past 1250 the half power's coefficients carry it */
-    if (pw == 0.0f || (half > pw && p[0] < -0.1f)) {
-        return 2.0f * half;
-    }
-    return pw;
 }

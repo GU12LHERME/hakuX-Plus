@@ -350,7 +350,9 @@ static void ff_regs_init(void)
         { 0x0480, 0x07C0 },     /* modelview, inverse, composite, texture matrices */
         { 0x0840, 0x0940 },     /* texgen planes */
         { 0x09D0, 0x0A60 },     /* fog plane, specular, ambient, viewport offset, point, eye */
+        { 0x0C00, 0x0E00 },     /* back lights */
         { 0x1000, 0x1400 },     /* lights */
+        { 0x17A0, 0x17C8 },     /* back scene ambient, material; two-sided */
         { 0x1E28, 0x1E40 },     /* back specular */
     };
     memset(g_ff_regs, 0, sizeof(g_ff_regs));
@@ -375,6 +377,12 @@ bool hle_pbd_start(void)
     g_pd.inl = g_new(uint32_t, MAX_INLINE);
     for (unsigned a = 0; a < ATTRS; a++) {
         g_pd.cur[a][3] = 1.0f;
+    }
+    /* the spots' falloff before a program sets one: a plain spot's (D3D's
+     * Falloff 1; as xemu has it from the hardware) */
+    static const float k_falloff[3] = { 0.0f, -0.494592f, 1.494592f };
+    for (unsigned i = 0; i < 8; i++) {
+        memcpy(&g_pd.r[(0x1040 + 128 * i) >> 2], k_falloff, sizeof(k_falloff));
     }
     if (!hle_back_running() && hle_back_start() != 0) {
         hle_log("hakuX-hle-pb", "no back end: push-buffer mode draws nothing");
@@ -2052,6 +2060,11 @@ static uint64_t ff_program(void)
         k.texmat |= (uint8_t)((R(0x0420 + 4 * s) & 1) << s);
     }
     k.points = R(0x0318) & 1;
+    k.two_side = R(0x17C4) & 1;
+    k.texgen_inf = R(0x09CC) & 1;
+    for (unsigned i = 0; i < 4 && k.two_side; i++) {
+        k.bsrc[i] = (cm >> (8 + 2 * i)) & 3;
+    }
     return send_vsh(&k, HLE_FFHW_SLOTS, &g_vh_ff);
 }
 
@@ -2070,12 +2083,8 @@ static void ff_consts(float (*c)[4])
     regs_f(c[HLE_FFHW_C_AMBIENT], 0x0A10, 3);
     regs_f(&c[HLE_FFHW_C_AMBIENT][3], 0x03B4, 1);
     regs_f(c[HLE_FFHW_C_EMISSION], 0x03A8, 3);
-    float sp[6], spb[6];
-    regs_f(sp, 0x09E0, 6);
-    regs_f(spb, 0x1E28, 6);
-    c[HLE_FFHW_C_PARAMS][0] = hle_ffhw_specular_power(sp);
-    c[HLE_FFHW_C_PARAMS][1] = hle_ffhw_specular_power(spb);
-    c[HLE_FFHW_C_PARAMS][2] = (R(0x043C) & 0x1FF) / 8.0f;
+    regs_f(c[HLE_FFHW_C_PARAMS], 0x09E0, 3);
+    c[HLE_FFHW_C_PARAMS][3] = (R(0x043C) & 0x1FF) / 8.0f;
     regs_f(c[HLE_FFHW_C_POINT], 0x0A30, 8);
     for (unsigned i = 0; i < 8; i++) {
         float (*l)[4] = &c[HLE_FFHW_C_LIGHTS + HLE_FFHW_LIGHT_VEC4 * i];
@@ -2090,6 +2099,16 @@ static void ff_consts(float (*c)[4])
         regs_f(l[HLE_FFHW_L_SPOT], b + 0x4C, 4);
         regs_f(l[HLE_FFHW_L_POSITION], b + 0x5C, 3);
         regs_f(l[HLE_FFHW_L_ATTENUATION], b + 0x68, 3);
+    }
+    if (R(0x17C4) & 1) {                /* two-sided: the back lights and material */
+        for (unsigned i = 0; i < 8; i++) {
+            for (unsigned j = 0; j < 3; j++) {
+                regs_f(c[HLE_FFHW_C_BACK_LIGHTS + 3 * i + j], 0x0C00 + 64 * i + 12 * j, 3);
+            }
+        }
+        regs_f(c[HLE_FFHW_C_BACK_AMBIENT], 0x17A0, 4);
+        regs_f(c[HLE_FFHW_C_BACK_EMISSION], 0x17B0, 3);
+        regs_f(c[HLE_FFHW_C_BACK_PARAMS], 0x1E28, 3);
     }
 }
 

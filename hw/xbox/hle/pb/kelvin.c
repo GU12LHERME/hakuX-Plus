@@ -275,6 +275,9 @@ void hle_kelvin_state(HleCmdState *st)
     if (W(0x03B8)) {
         st->spec = R(0x03B8) != 0;
     }
+    /* SET_LOGIC_OP_ENABLE, SET_LOGIC_OP (GL's, 0x1500 + op), SET_LIGHT_TWO_SIDE_ENABLE */
+    st->misc = (W(0x17BC) && R(0x17BC) ? HLE_ST_LOGIC | ((W(0x17C0) ? R(0x17C0) : 0x1503) & 15) : 0) |
+               (W(0x17C4) && R(0x17C4) ? HLE_ST_TWOSIDE : 0);
     if (W(0x1D78)) {                    /* SET_ZMIN_MAX_CONTROL: ZCLAMP_EN (bits 4..7) CLAMP */
         st->zclamp = ((R(0x1D78) >> 4) & 0xF) == 1;
     }

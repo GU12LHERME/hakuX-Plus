@@ -66,12 +66,12 @@ static void test_lit_skinned(void)
     HT_CHECK(strstr(buf, "tN = normalize(tN);") != NULL);
     HT_CHECK(strstr(buf, "vec4 sp = XF(tPos, 0);") != NULL);   /* skinned: eye space */
     /* ambient from the diffuse register, scaled by the emission register */
-    HT_CHECK(strstr(buf, "oD0 = vec4(v3.rgb * c[72].rgb + c[71].rgb, v3.a);") != NULL);
+    HT_CHECK(strstr(buf, "oD0 = vec4(c[71].rgb, v3.a);\n    oD0.rgb += v3.rgb * c[72].rgb;") != NULL);
     HT_CHECK(strstr(buf, "/* light 0 */") && strstr(buf, "/* light 1 */") &&
              strstr(buf, "/* light 2 */") && !strstr(buf, "/* light 3 */"));
-    HT_CHECK(strstr(buf, "nh = max(dot(tN, c[80].xyz), 0.0);") != NULL);  /* infinite: half */
+    HT_CHECK(strstr(buf, "vec3 H = c[80].xyz;") != NULL);  /* infinite: half */
     HT_CHECK(strstr(buf, "lit = d <= c[89].x;") != NULL);               /* local: range */
-    HT_CHECK(strstr(buf, "vec4 sd = c[103];") != NULL);                 /* spot */
+    HT_CHECK(strstr(buf, "dot(c[103].xyz, Ld) + c[103].w") != NULL);                 /* spot */
     HT_CHECK(strstr(buf, "oD0.rgb += v3.rgb * c[77].rgb * (att * nl);") != NULL);
     HT_CHECK(strstr(buf, "oD0.rgb += oD1.rgb;") != NULL);   /* not separate */
     HT_CHECK(strstr(buf, "oT1.x = r.x / (2.0 * length(r + vec3(0.0, 0.0, 1.0))) + 0.5;"));
@@ -92,14 +92,22 @@ static void test_not_a_key(void)
     HT_CHECK(hle_ffhw_is(tok, 3));
 }
 
-static void test_specular_power(void)
+/* Two-sided lighting: the back colours from the normal turned round, the back
+ * lights (c[156]...), the back material's alpha and its specular curve */
+static void test_two_sided(void)
 {
-    /* a first coefficient of 0 is a power of 1 (the first fit's constant);
-     * positive ones are not D3D's */
-    const float p1[6] = { -0.0f, 0.0f, 1.0f, -0.0f, 0.0f, 1.0f };
-    HT_CHECK(fabsf(hle_ffhw_specular_power(p1) - 1.0f) < 0.05f);
-    const float none[6] = { 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f };
-    HT_CHECK(hle_ffhw_specular_power(none) < 0.001f);
+    HleFfhwKey k = { .magic = HLE_FFHW_MAGIC, .lighting = 1, .specular = 1, .separate_spec = 1,
+                     .two_side = 1, .bsrc = { 0, 0, 1, 0 }, .light = { 1, 0, 0, 2 } };
+    HT_CHECK(gen(&k, 0xD) > 0);
+    dump("ffhw_two_sided");
+    HT_CHECK(strstr(buf, "oB0 = vec4(c[180].rgb, v3.a);") != NULL);
+    HT_CHECK(strstr(buf, "nl = max(dot(-tN, Ld), 0.0)") != NULL);
+    HT_CHECK(strstr(buf, "oB0.rgb += v3.rgb * c[157].rgb * (att * nl);") != NULL);
+    HT_CHECK(strstr(buf, "oB1.rgb += vec3(1.0) * c[167].rgb * (att * pf);") != NULL);
+    HT_CHECK(strstr(buf, "nh > -c[182].x") != NULL);
+    k.two_side = 0;
+    HT_CHECK(gen(&k, 0xD) > 0);
+    HT_CHECK(strstr(buf, "oB0 = v7;") != NULL && strstr(buf, "-tN") == NULL);
 }
 
 int main(void)
@@ -107,6 +115,6 @@ int main(void)
     HT_RUN(test_unlit);
     HT_RUN(test_lit_skinned);
     HT_RUN(test_not_a_key);
-    HT_RUN(test_specular_power);
+    HT_RUN(test_two_sided);
     HT_DONE();
 }

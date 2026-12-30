@@ -1835,6 +1835,16 @@ typedef struct DsKey {
     uint8_t bias;
 } DsKey;
 
+/* PipeKey.op of a draw with a logic op (the low bits: which, GL's order and
+ * the NV2A's) */
+#define LOGIC_KEY 0x4C4F0000u
+static const VkLogicOp k_logic[16] = {
+    VK_LOGIC_OP_CLEAR, VK_LOGIC_OP_AND, VK_LOGIC_OP_AND_REVERSE, VK_LOGIC_OP_COPY,
+    VK_LOGIC_OP_AND_INVERTED, VK_LOGIC_OP_NO_OP, VK_LOGIC_OP_XOR, VK_LOGIC_OP_OR,
+    VK_LOGIC_OP_NOR, VK_LOGIC_OP_EQUIVALENT, VK_LOGIC_OP_INVERT, VK_LOGIC_OP_OR_REVERSE,
+    VK_LOGIC_OP_COPY_INVERTED, VK_LOGIC_OP_OR_INVERTED, VK_LOGIC_OP_NAND, VK_LOGIC_OP_SET,
+};
+
 typedef struct PipeKey {
     HleFfVsKey vs;
     HleFfPsKey ps;
@@ -2165,6 +2175,8 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             .alphaBlendOp = blend_op(k->op), .colorWriteMask = k->wmask };
         VkPipelineColorBlendStateCreateInfo cb = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .logicOpEnable = (k->op & 0xFFFF0000u) == LOGIC_KEY && g_hvk.caps.logic_op && k->cfmt,
+            .logicOp = (k->op & 0xFFFF0000u) == LOGIC_KEY ? k_logic[k->op & 15] : VK_LOGIC_OP_COPY,
             .attachmentCount = k->cfmt ? 1 : 0, .pAttachments = &ba };
         VkDynamicState dyn[] = {
             VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE,
@@ -3552,6 +3564,9 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         k.pk.specular = s->rs[RS_SPECULARENABLE] != 0;
         k.pk.point_sprite = c->prim == 0 && s->rs[RS_POINTSPRITEENABLE] != 0;
         k.pk.out_bgra = rt && hle_surf_out_bgra(rt->fmt);
+        if ((s->misc & HLE_ST_TWOSIDE) && c->vsh && c->prim >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) {
+            k.pk.vol |= HLE_PSH_TWOSIDE;
+        }
         for (unsigned st = 0; st < 4; st++) {
             k.pk.alpha_kill |= (c->tex[st] && s->tss[st][TSS_ALPHAKILL] != 0) << st;
         }
@@ -3776,6 +3791,12 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     k.src = s->rs[RS_SRCBLEND];
     k.dst = s->rs[RS_DESTBLEND];
     k.op = s->rs[RS_BLENDOP];
+    /* a logic op takes the blending's place (whether or not that's on) */
+    if (s->misc & HLE_ST_LOGIC) {
+        k.blend_en = 0;
+        k.src = k.dst = 0;
+        k.op = LOGIC_KEY | (s->misc & 15);
+    }
     /* The NV2A's signed equations, ADDSIGNED (0xF006) and REVSUBTRACTSIGNED
      * (0xF005), add and subtract the colours as two's-complement bytes,
      * saturating: Midnight Club 3 counts its headlight volumes' front and back

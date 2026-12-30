@@ -58,6 +58,7 @@ typedef struct HleCaps {
                                    each draw's textures in a set of their own at fixed
                                    places (vk/draw.c fixed_bind: Mali's Bifrost, PowerVR's
                                    Rogue) */
+    bool logic_op;              /* logicOp, else the draw overwrites (hakuX Plus) */
     bool depth_clamp;           /* depthClamp, else a z-clamped draw's vertex shader clamps
                                    z to the depth range (shader/ff.h HLE_ZCLAMP_GLSL) */
     bool d24s8;                 /* D24_UNORM_S8_UINT a sampled, filtered depth attachment,
