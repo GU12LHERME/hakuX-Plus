@@ -1,5 +1,35 @@
 # hakuX Plus
 
+## 1.3.0-plus.4
+
+As imagens do emulador agora são comparadas com as de um Xbox de verdade, com cerca de 3.700 cenas de teste livres (nxdk_pgraph_tests, de abaire). As iguais às do console passaram de NN para MM.
+
+### Imagem
+- **Clarão do raio no Ultimate Spider-Man**: com o patch de widescreen, os efeitos de tela cheia agora vão até as laterais. Outros mods podem usar `effects: 4:3`
+- **Texturas trocadas ou velhas**: uma textura carregada onde antes havia uma imagem pequena da GPU saía com o tamanho e o desenho errados, e texturas que dividem a mesma página de memória podiam ficar desatualizadas
+- **Quadros antigos no meio da cena**: uma cópia do jogo sobre a tela trazia de volta a imagem velha em volta dela, e a tela desenhada em dois formatos perdia o que já tinha sido desenhado
+- **Névoa**: some e aparece como no console (programas que escrevem todos os componentes, distâncias infinitas, o que o desenho anterior deixou, modos exponenciais)
+- **Luzes**: iluminação dos dois lados, a borda dos holofotes, o brilho especular somado como no console, luzes sem atenuação
+- **Relevo, água e reflexos**: texturas com sinal filtradas passando pelo zero, em vez de pular para o outro extremo
+- **Sombras**: texturas de profundidade do próprio jogo e comparações exatas
+- **Transparência**: o teste de alfa compara em 8 bits, e telas sem alfa misturam como opacas
+- **Filmes**: a conversão de cores é feita no fim, como no console
+- Operações lógicas, chaves de cor, polígonos em linhas ou pontos, texturas de 16 bits que faltavam e saídas repetidas dos combinadores
+
+### Resolução alta
+- **FidelityFX FSR 1** da AMD, ao lado do SGSR, e **Nitidez** de 0 a 100%
+- **Filtro anisotrópico** até 16x; o que os próprios jogos pedem também passou a valer
+- **Linhas** com a espessura certa em qualquer resolução (antes ficavam com um terço em 3x), e pontos com o tamanho que o jogo pede
+
+### Som
+- **Mistura completa do console** (com eco e efeitos) agora é a de início: os dois processadores de som são traduzidos para o celular (dsp56300, do projeto Gearmulator) e gastam cerca de um quarto do que gastavam no teste. Se o celular não acompanhar, ou se o jogo ficar mudo nela, o app passa sozinho para a mistura simples
+- **Reserva de som**: aumente se ouvir estalos
+- Programas caseiros que tocam só pelo AC'97 agora têm som
+
+### Emulador
+- Cópias de memória pela GPU avisam quando terminam (alguns programas esperavam para sempre)
+- Contador de campos do codificador de TV (Over the Hedge)
+
 ## 1.3.0-plus.3
 
 ### Som

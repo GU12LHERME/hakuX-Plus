@@ -3631,6 +3631,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                 k.pk.halves |= 1u << st;
             } else if (st_f == HLE_XFMT_X_V16U16 || st_f == (HLE_XFMT_X_V16U16 | HLE_XFMT_X_LIN)) {
                 k.pk.halves |= 0x11u << st;
+                k.pk.signs |= sign << 4 * st;
             }
             const HleVkTex *kt = c->tex[st] && ckop ? tex_find(c->tex[st]) : NULL;
             if (kt) {

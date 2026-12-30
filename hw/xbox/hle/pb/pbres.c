@@ -303,6 +303,19 @@ static unsigned sign_comps(uint32_t fmt)
     }
 }
 
+/* hakuX Plus: a format whose image leaves the border colour's alpha, or its
+ * channels' order, to a swizzle or to the format itself. The NV2A's border is
+ * the register's colour as it is, whatever the texture (a black border of
+ * alpha 0 around an R5G6B5 decal is not there): such a texture sampled with
+ * it is converted to four channels. */
+static bool border_swizzled(uint32_t fmt)
+{
+    return sign_comps(fmt) && fmt != HLE_XFMT_A8R8G8B8 && fmt != HLE_XFMT_LIN_A8R8G8B8 &&
+           fmt != HLE_XFMT_A8B8G8R8 && fmt != HLE_XFMT_LIN_A8B8G8R8 &&
+           fmt != HLE_XFMT_A1R5G5B5 && fmt != HLE_XFMT_LIN_A1R5G5B5 &&
+           fmt != HLE_XFMT_A4R4G4B4 && fmt != HLE_XFMT_LIN_A4R4G4B4;
+}
+
 /* v in -1 .. 1 as a half */
 static uint16_t to_half(float v)
 {
@@ -485,14 +498,15 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
         oxfmt = lin ? HLE_XFMT_LIN_A8R8G8B8 : HLE_XFMT_A8R8G8B8;
     }
     /* its raw texels first, then as sign_expand or depth_expand make them */
-    const bool depthf = fi->flags & HLE_FI_DEPTH, signedf = !depthf && (signs & sign_comps(d.fmt));
+    const bool depthf = fi->flags & HLE_FI_DEPTH, signedf = !depthf && ((signs & sign_comps(d.fmt)) ||
+                                                                   (signs & HLE_TEX_BORDER && border_swizzled(d.fmt)));
     if (depthf || signedf) {
         oxfmt = (signedf ? HLE_XFMT_X_SIGNED : fi->bpp == 32 ? (d.fmt & 1 ? HLE_XFMT_X_F24 : HLE_XFMT_X_D24)
                                                              : (d.fmt & 1 ? HLE_XFMT_X_F16 : HLE_XFMT_X_D16)) |
                 (lin ? HLE_XFMT_X_LIN : 0);
         rot = 0;
         x4444 = false;
-    } else if (signs && (d.fmt == HLE_XFMT_V16U16 || d.fmt == HLE_XFMT_LIN_V16U16)) {
+    } else if ((signs & 15) && (d.fmt == HLE_XFMT_V16U16 || d.fmt == HLE_XFMT_LIN_V16U16)) {
         oxfmt = HLE_XFMT_X_V16U16 | (lin ? HLE_XFMT_X_LIN : 0);     /* the same texels, SNORM */
     }
     const HleFmtInfo *ofi = hle_fmt_info(oxfmt);

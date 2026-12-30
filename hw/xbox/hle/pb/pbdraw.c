@@ -2530,6 +2530,15 @@ static const HleSurfDesc *object_desc(uint32_t id)
     return NULL;
 }
 
+/* The title's own data where target o, which the blit's rows (pitch, bpp) do
+ * not lie as, was drawn before: memory reused, not the target's */
+static bool blit_reused(PbObj *o, uint32_t pitch, uint32_t bpp)
+{
+    const HleFmtInfo *oi = o ? hle_fmt_info(o->d.xfmt) : NULL;
+    return oi && o->d.pitch && (o->d.pitch != pitch || oi->bpp != 8 * bpp) &&
+           (obj_superseded(o) || coh_mem_newer(o) || obj_written(o));
+}
+
 /* A blit from a linear render target into another, or into memory with none
  * (one made there with the source's format, which a texture over that
  * memory then samples): the GPU's copy of the images, at their scale, the
@@ -2557,6 +2566,11 @@ bool hle_pbd_blit_images(uint32_t sbase, uint32_t sp, uint32_t dbase, uint32_t d
     }
     uint32_t src = object_at(sbase), dst = object_at(dbase);
     PbObj *so = obj_of(src), *dd = obj_of(dst);
+    if (blit_reused(so, sp, bpp)) {
+        so->mem_seq = g_pd.wseq;            /* (superseded till it is drawn again) */
+        rt_cpu_sync(dst);
+        return false;
+    }
     if (g_dlog_left > 0) {
         hle_log("hakuX-hle-pb", "blit %08x/%u -> %08x/%u bpp %u %ux%u from %u,%u to %u,%u objects %u -> %u",
                 sbase, sp, dbase, dp, bpp, w, h, ix, iy, ox, oy, src, dst);
@@ -3097,7 +3111,10 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     uint32_t pal_reg = code == HLE_XFMT_P8 ? R(NV097_SET_TEXTURE_PALETTE + b) : 0;
     /* signed components (D3DTSS_COLORSIGN): the texture converted so, another
      * object than the same texels unsigned */
-    const unsigned signs = pal_reg || (fmt & 4) ? 0 : R(NV097_SET_TEXTURE_FILTER + b) >> 28;
+    const uint32_t adr = R(0x1B08 + b);
+    const bool border = (adr & 0xF) == 4 || (adr >> 8 & 0xF) == 4 || (adr >> 16 & 0xF) == 4;
+    const unsigned signs = pal_reg || (fmt & 4) ? 0 : R(NV097_SET_TEXTURE_FILTER + b) >> 28 |
+                                                      (border ? HLE_TEX_BORDER : 0);
     uint32_t key[4] = { off, fmt, size, pal_reg ? pal_reg : signs };
     uint32_t h = hash32(key, sizeof(key)) % TEX_SLOTS;
     PbTex *t = &g_pd.tex[h];

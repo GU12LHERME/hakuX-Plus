@@ -628,6 +628,11 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
         if (((k->halves >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
             m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
             put(&b, "  t%u = halves(t%u.rg, %s);\n", s, s, (k->halves >> (s + 4)) & 1 ? "32767.0" : "65535.0");
+            const unsigned sg = k->signs >> 4 * s & 15;
+            if (sg) {                   /* then the bytes' signs */
+                put(&b, "  t%u = mix(t%u, (t%u * 255.0 - 256.0 * step(127.5 / 255.0, t%u)) / 127.0, "
+                        "bvec4(%u, %u, %u, %u));\n", s, s, s, s, sg >> 1 & 1, sg >> 2 & 1, sg >> 3, sg & 1);
+            }
         }
         alpha_kill(&b, k, s, m);
     }
