@@ -1,5 +1,6 @@
 package com.rfandango.haku_x
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -15,9 +16,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.Game
+import com.rfandango.haku_x.data.GameOverrides
+import com.rfandango.haku_x.data.PlayLog
 import com.rfandango.haku_x.data.PreviousVersion
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.Storage
+import com.rfandango.haku_x.data.XboxDisc
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
 import com.rfandango.haku_x.input.InputCapture
@@ -77,9 +81,7 @@ class LauncherActivity : ComponentActivity() {
           onLaunchState = { game: Game, store: SaveStateStore, slot: Int ->
             Log.i(TAG, "launch: path=${game.relativePath} into savestate slot $slot")
             Storage.persistPermission(this, game.uri)
-            /* the state's frame on screen while the core starts (NativeCoreActivity holds it) */
-            val held = RelaunchActivity.heldFrame(this)
-            runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
+            holdFrame(store, slot)
             startCore(game.uri, game.relativePath, game.title, launchedExternally = false,
                       state = store.state(slot).absolutePath)
           },
@@ -143,9 +145,39 @@ class LauncherActivity : ComponentActivity() {
   private fun launchExternal(): Boolean {
     val external = externalGame() ?: return false
     Storage.persistPermission(this, external, write = false)
-    /* a home screen shortcut (Shortcuts) names the game as the library does */
-    startCore(external, intent.getStringExtra(EXTRA_PATH), intent.getStringExtra(EXTRA_TITLE), launchedExternally = true)
+    /* a home screen shortcut (Shortcuts) names the game as the library does, and asks as it does
+     * where the game was left with Save and exit */
+    val path = intent.getStringExtra(EXTRA_PATH)
+    val title = intent.getStringExtra(EXTRA_TITLE)
+    val left = if (title != null) leftStates(external, path) else null
+    if (left == null) {
+      startCore(external, path, title, launchedExternally = true)
+      return true
+    }
+    AlertDialog.Builder(this)
+      .setTitle(title)
+      .setMessage(R.string.library_left_text)
+      .setPositiveButton(R.string.library_left_continue) { _, _ ->
+        holdFrame(left, SaveStateStore.EXIT_SLOT)
+        startCore(external, path, title, launchedExternally = true, state = left.state(SaveStateStore.EXIT_SLOT).absolutePath)
+      }
+      .setNegativeButton(R.string.library_left_start) { _, _ -> startCore(external, path, title, launchedExternally = true) }
+      .setOnCancelListener { finish() }
+      .show()
     return true
+  }
+
+  /** The game's states when it was left with Save and exit and not played since. */
+  private fun leftStates(uri: Uri, path: String?): SaveStateStore? {
+    val (id, version) = XboxDisc.open(this, uri) { it.titleId to it.version } ?: (0L to 0L)
+    val key = GameOverrides.gameKey(id, version, path)
+    return SaveStateStore(this, key, uri.toString()).takeIf { it.leftAt(PlayLog.all(this)[key]?.last ?: 0L) }
+  }
+
+  /** The state's frame on screen while the core starts (NativeCoreActivity holds it). */
+  private fun holdFrame(store: SaveStateStore, slot: Int) {
+    val held = RelaunchActivity.heldFrame(this)
+    runCatching { store.thumb(slot).copyTo(held, overwrite = true) }.onFailure { held.delete() }
   }
 
   private fun externalGame(): Uri? {

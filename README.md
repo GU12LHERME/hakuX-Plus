@@ -11,6 +11,7 @@ original Xbox emulator for Android.
 - **Patches publicados:** a lista dos que a comunidade fez para cada jogo, baixados da coleção original
   ([Xbox Magic Patches](https://github.com/JayYardley/Xbox-Magic-Patches-by-Jay),
   [XboxGraphicalPatches](https://github.com/icup321/XboxGraphicalPatches)).
+- **Salvar e sair**, favoritos, tempo de jogo e atalhos dos jogos na tela inicial.
 - **App em português do Brasil**, captura de tela, menos atraso nos comandos e correções de estabilidade.
 
 Instala ao lado do hakuX oficial. Para trazer saves e savestates: *Disco rígido do Xbox → Fazer backup de

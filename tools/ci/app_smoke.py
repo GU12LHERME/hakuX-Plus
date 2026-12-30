@@ -259,6 +259,25 @@ def main():
     wait("Outro disco")
     alive()
 
+    # left with Save and exit (a state made up): the library and the shortcut ask
+    states = f"/data/data/{PKG}/files/native/states"
+    sh(f"mkdir -p {states}/{OWN}.1; echo x > {states}/{OWN}.1/slot0.hxs; chown -R $(stat -c %u:%g /data/data/{PKG}) {states}; restorecon -R {states}")
+    tap(wait("Outro disco"))
+    wait("Continuar")
+    show("a game left with Save and exit")
+    sh("input keyevent BACK")
+    wait("Dashboard")
+    sh("input keyevent HOME")
+    time.sleep(2)
+    icon = find("Outro disco")
+    if icon is None:
+        fail("the shortcut isn't on the home screen")
+    tap(icon)
+    wait("Do in\u00edcio")
+    show("the shortcut of a game left with Save and exit")
+    sh("input keyevent BACK")
+    sh(f"rm -rf {states}/{OWN}.1; am start -n {PKG}/com.rfandango.haku_x.LauncherActivity")
+
     crash = sh("logcat -d -b crash", check=False)
     if PKG in crash:
         fail("something crashed")

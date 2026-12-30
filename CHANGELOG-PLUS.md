@@ -1,5 +1,23 @@
 # hakuX Plus
 
+## 1.3.0-plus.2
+
+### App
+- **Salvar e sair**: guarda exatamente onde você parou. Ao tocar no jogo de novo, o app pergunta se quer continuar dali
+- **Favoritos e ordem da biblioteca**: por título, jogados recentemente ou mais jogados, com os favoritos primeiro
+- **Tempo de jogo**: quando jogou pela última vez e por quanto tempo
+- **Atalho na tela inicial**: o jogo abre direto, sem passar pela biblioteca
+- **Vibrar ao tocar** nos botões da tela (pode ser desligado em Configurações, Controles)
+- **Menu do jogo**: Reiniciar o jogo, mostrar ou ocultar os FPS e um submenu Controles
+- **Temperatura e bateria** ao lado dos FPS (desligado de início)
+- Um patch publicado não é oferecido quando o app já traz um igual
+
+### Emulador
+- Instruções RDMSR e WRMSR e dois registros do chip gráfico: programas caseiros simples feitos com o nxdk (sem 3D) agora rodam
+
+### Testes
+- Cada versão agora roda programas de Xbox livres (nxdk) em um Android ARM de verdade antes de sair: texto, imagem, som, estados salvos e um patch aplicado pelo núcleo
+
 ## 1.3.0-plus.1
 
 Primeira versão, sobre o hakuX 1.3.0.
