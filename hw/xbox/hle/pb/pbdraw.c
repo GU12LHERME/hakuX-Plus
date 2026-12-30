@@ -119,6 +119,8 @@ typedef struct PbObj {
     uint64_t written;                   /* g_pd.wseq at its last draw, clear or copy */
     uint64_t edge_hash[2];              /* its bytes on its first and last page (rt_cpu_sync) */
     bool cpu_used;                      /* the CPU wrote its memory (writeback) */
+    uint64_t wb_written;                /* written when its image last went into its memory for
+                                           a copy to read (copy_reads_back) */
     uint64_t mem_seq;                   /* g_pd.wseq when a texture took its memory as the
                                            title's data: superseded while written <= it */
     /* its memory against its image (coh_*, colour targets) */
@@ -3015,7 +3017,8 @@ void hle_pbd_keep(uint32_t pa, uint32_t len)
  * those whose memory the CPU hasn't written since the GPU did; the decoder
  * keeps objects after a title stops drawing into their memory, and one
  * written back over the data the title keeps there now corrupted it (PGR2
- * read a NULL pointer right after a save). Returns how many. */
+ * read a NULL pointer right after a save). what: for the log, NULL for
+ * nothing there. Returns how many. */
 static unsigned writeback_range(uint32_t pa, uint32_t end, bool gpu_newer, const char *what, uint64_t *lv)
 {
     unsigned n = 0, kept = 0;
@@ -3043,7 +3046,7 @@ static unsigned writeback_range(uint32_t pa, uint32_t end, bool gpu_newer, const
         if (obj_superseded(next)) {
             /* the title's data is there now (a texture defined from it), over
              * a target the coherence keeps too: its image would be landed */
-            if (gpu_newer) {
+            if (gpu_newer && what) {
                 hle_log("hakuX-hle-pb", "%s: surface %u (%08x %ux%u) kept: textures took its memory since "
                         "its last draw", what, next->id, next->d.pa, next->d.w, next->d.h);
             }
@@ -3085,7 +3088,7 @@ static unsigned writeback_range(uint32_t pa, uint32_t end, bool gpu_newer, const
         }
         n++;
     }
-    if (gpu_newer) {
+    if (gpu_newer && what) {
         hle_log("hakuX-hle-pb", "%s: %u surfaces written back, %u whose memory is newer kept", what, n, kept);
     }
     return n;
@@ -4493,6 +4496,29 @@ static bool copy_covers(const PbObj *o, uint32_t len, uint32_t dlo, uint32_t dp,
     return c + o->d.w * (fi->bpp / 8) <= row && q + o->d.h <= rows;
 }
 
+/* An M2MF copy's source over a frame buffer (a target the front buffer's path
+ * keeps, whose image goes into memory for the CPU alone): its image goes back
+ * first, once for each time it was drawn into. nxdk's programs read their
+ * back buffer so. *lv: what it lands with (0: nothing newer). */
+static uint64_t copy_reads_back(uint32_t s0, uint32_t s1)
+{
+    uint64_t lv = 0;
+    uint32_t len;
+    bool any = false;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *o = &g_pd.objs[i];
+        if (o->written > o->wb_written && coh_len(o, &len) && o->d.pitch && !coh_managed(o, &len) &&
+            o->d.pa < s1 && o->d.pa + o->d.pitch * o->d.h > s0) {
+            o->wb_written = o->written;
+            any = true;
+        }
+    }
+    if (any) {
+        writeback_range(s0, s1, true, NULL, &lv);
+    }
+    return lv;
+}
+
 /* The targets the coherence keeps whose images are newer than their memory
  * land first: over the source; over the destination, where the copy leaves
  * some of their bytes. A blit's linear destination target (at dbase) doesn't
@@ -4518,8 +4544,9 @@ uint64_t hle_pbd_copy_begin(uint32_t slo, uint32_t sp, uint32_t dlo, uint32_t dp
     if (rd && (!rd->d.pitch || !coh_managed(rd, &len))) {
         rd = NULL;
     }
+    const uint64_t back = !dbase && g_pd.device ? copy_reads_back(s0, s1) : 0;
     const uint64_t done = hle_tl_completed();
-    uint64_t v = MAX(coh_pend_any(s0, s1, false), coh_pend_any(d0, d1, true));
+    uint64_t v = MAX(back, MAX(coh_pend_any(s0, s1, false), coh_pend_any(d0, d1, true)));
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         const PbObj *o = &g_pd.objs[i];
         if (o->land_last > done && coh_len(o, &len) &&

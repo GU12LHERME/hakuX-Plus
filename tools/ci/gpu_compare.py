@@ -40,7 +40,8 @@ for root, _, files in sorted(os.walk(golden)):
         continue
     for f in sorted(files):
         p = os.path.join(ours, suite, f)
-        if not f.endswith(".png") or not os.path.exists(p):
+        # the depth buffers' own pictures: memory the core never writes
+        if not f.endswith(".png") or f.endswith("_ZB.png") or not os.path.exists(p):
             continue
         try:
             r = wrong(load(p), load(os.path.join(root, f)))

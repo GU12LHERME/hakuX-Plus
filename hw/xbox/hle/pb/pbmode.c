@@ -552,6 +552,41 @@ static void blit(const uint32_t *r)
     g_pb.blit_bytes += (uint64_t)row * h;
 }
 
+/* NV039's completion record: the time, 0 and a status word (0: done) at 16
+ * bytes into the notify object (DMA_NOTIFY), once the copy is in memory. The
+ * copies waiting for the GPU (dep) have theirs written by the timeline, after
+ * them (they land in the order they were queued). */
+#define NOTIFIES 64
+static uint32_t g_notify[NOTIFIES], g_notify_next;
+
+static void m2mf_done(uint32_t token, bool landed)
+{
+    const uint32_t pa = g_notify[token % NOTIFIES];
+    uint32_t *w = (uint32_t *)hle_pa_ptr(pa, 16);
+    (void)landed;
+    if (w) {
+        const uint64_t t = (uint64_t)hle_now_ns();
+        w[0] = (uint32_t)t;
+        w[1] = (uint32_t)(t >> 32);
+        w[2] = 0;
+        __atomic_store_n(&w[3], 0, __ATOMIC_RELEASE);
+        hle_mem_host_wrote(pa, 16);
+    }
+}
+
+static void m2mf_notify(uint32_t handle, uint64_t dep)
+{
+    const uint32_t inst = handle ? ramht_find(handle) : 0;
+    if (!inst) {
+        return;
+    }
+    const uint32_t k = g_notify_next++ % NOTIFIES;
+    g_notify[k] = (dma_base(inst) + 16) & 0x07FFFFFFu;
+    if (!dep || !hle_tl_land_note(dep, m2mf_done, k)) {
+        m2mf_done(k, true);
+    }
+}
+
 /* NV039 BUFFER_NOTIFY: LINE_COUNT lines of LINE_LENGTH_IN bytes, OFFSET_IN
  * + PITCH_IN steps to OFFSET_OUT + PITCH_OUT steps */
 static void m2mf(const uint32_t *r)
@@ -576,6 +611,7 @@ static void m2mf(const uint32_t *r)
         hle_mem_mark_written(out + y * pout, len);
     }
     hle_pbd_copy_done(out, (uint32_t)pout, len, lines, dep);
+    m2mf_notify(r[0x180 >> 2], dep);
     g_pb.m2mfs++;
     g_pb.m2mf_bytes += (uint64_t)len * lines;
 }
