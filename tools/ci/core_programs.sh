@@ -9,8 +9,8 @@ git clone -q --depth 1 --recurse-submodules --shallow-submodules https://github.
 cd "$work/nxdk"
 git log -1 --format='nxdk %H %ad'
 ls samples
-export NXDK_DIR=$PWD
-for s in hello triangle mesh sdl_gamepad audio; do
+export NXDK_DIR=$PWD PATH="$PWD/bin:$PATH"
+for s in hello triangle mesh sdl_image gamma-fade xaudio winapi_filefind; do
   [ -d "samples/$s" ] || continue
   echo "::group::$s"
   if make -C "samples/$s" -j"$(nproc)" > "$work/$s.log" 2>&1; then
