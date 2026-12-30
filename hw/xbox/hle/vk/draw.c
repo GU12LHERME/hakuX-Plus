@@ -1637,16 +1637,29 @@ static VkSamplerAddressMode addr_mode(uint32_t a)
     }
 }
 
+uint32_t g_hle_aniso;                   /* hle.h */
+
 /* sampler_index's lod_down: how many levels finer the stage must sample (the
  * source surface's resolution scale over the target's, as log2 in 1/16ths). */
 static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down)
 {
     uint32_t base = MIN(tss[TSS_MAXMIPLEVEL], 15u);
+    /* Anisotropic filtering: the game's (its minification filter then is
+     * D3DTEXF_ANISOTROPIC, 3), or more by the app's setting (g_hle_aniso)
+     * where the texture has its mip levels blended or picked, and is not
+     * drawn by nearest pixels: the ground and walls seen at a slant. */
+    uint32_t aniso = (tss[TSS_MINFILTER] & 7) == 3 ? MAX(tss[TSS_MAXANISOTROPY], 1u) : 1;
+    if (g_hle_aniso > aniso && (tss[TSS_MIPFILTER] & 7) && (tss[TSS_MINFILTER] & 7) >= 2 &&
+        (tss[TSS_MAGFILTER] & 7) >= 2) {
+        aniso = g_hle_aniso;
+    }
+    aniso = g_hvk.caps.aniso ? MIN(aniso, 16u) : 1;
     uint64_t key = (uint64_t)(tss[TSS_ADDRESSU] & 7) | (uint64_t)(tss[TSS_ADDRESSV] & 7) << 3 |
                    (uint64_t)(tss[TSS_MAGFILTER] & 7) << 6 |
                    (uint64_t)(tss[TSS_MINFILTER] & 7) << 9 |
                    (uint64_t)(tss[TSS_MIPFILTER] & 7) << 12 |
                    (uint64_t)(tss[TSS_ADDRESSW] & 7) << 15 | (uint64_t)base << 18 |
+                   (uint64_t)(aniso - 1) << 22 |
                    (uint64_t)tss[TSS_BORDERCOLOR] << 32;
     uint64_t key2 = tss[TSS_MIPMAPLODBIAS] | (uint64_t)lod_down << 32;
     /* one per stage a draw: the index last found for the key's hash, before the scan
@@ -1703,6 +1716,8 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down)
         .addressModeV = addr_mode(tss[TSS_ADDRESSV]),
         .addressModeW = addr_mode(tss[TSS_ADDRESSW]),
         .mipLodBias = bias, .minLod = (float)base,
+        .anisotropyEnable = aniso > 1,
+        .maxAnisotropy = MIN((float)aniso, g_hvk.caps.max_aniso),
         .maxLod = mip ? VK_LOD_CLAMP_NONE : base + 0.25f,
         .borderColor = border };
     VkSampler s;

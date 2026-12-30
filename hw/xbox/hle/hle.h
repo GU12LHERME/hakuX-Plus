@@ -42,6 +42,10 @@ static inline bool hle_active(void)
     return g_hle.posture != HLE_POSTURE_OFF;
 }
 
+/* hakuX Plus: anisotropic filtering of the mipmapped textures, at least this
+ * much (the app's "aniso=2".."aniso=16"; 0: the game's own; vk/draw.c). */
+extern uint32_t g_hle_aniso;
+
 /* Title lifecycle (core/title.c): the XBE mapped now, in push-buffer mode
  * (vCPU thread, before its code runs). */
 void hle_title_start(void);

@@ -12,6 +12,7 @@
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/prop.h"
@@ -21,6 +22,7 @@ static int g_aspect = NC_ASPECT_AUTO;
 static bool g_widescreen;
 static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
+static int g_sharpen;
 /* The outermost lines of the frame left out, as a television's overscan
  * leaves them out: titles were made for it, and their backgrounds and menus
  * stop a pixel or two short of the frame's edges, where an earlier picture
@@ -36,19 +38,20 @@ static uint64_t g_win_presented, g_win_start_ns, g_last_present_ns, g_seen_prese
 static float g_fps, g_avg_ms, g_last_ms;
 
 /* debug.hakux.present, for comparisons on the device (read every 64
- * refreshes): "fxaa" / "nofxaa", "sgsr" / "bilinear" (the upscaling),
+ * refreshes): "fxaa" / "nofxaa", "sgsr" / "fsr" / "bilinear" (the
+ * upscaling), "sharpN" (the sharpening, percent),
  * "noaverage" (a larger frame sampled bilinearly), "trim" / "notrim" (the
  * frame's edges); otherwise the settings. */
 static struct {
-    int fxaa, upscale, trim; /* -1: the setting's */
+    int fxaa, upscale, trim, sharpen; /* -1: the setting's */
     bool average;
-} g_dbg = {-1, -1, -1, true};
+} g_dbg = {-1, -1, -1, -1, true};
 
 bool nc_present_init(void)
 {
     hle_disp_gamma_by_consumer(true); /* before the core starts: frames come without it */
-    nc_log("hakuX-app", "present: Vulkan; FXAA %s, upscaling %s%s", g_fxaa ? "on" : "off",
-           g_upscale == NC_UPSCALE_SGSR ? "SGSR" : "bilinear", g_trim ? ", the frame's edges left out" : "");
+    nc_log("hakuX-app", "present: Vulkan; FXAA %s, upscaling %s, sharpening %d%%%s", g_fxaa ? "on" : "off",
+           g_upscale == NC_UPSCALE_SGSR ? "SGSR" : g_upscale == NC_UPSCALE_FSR ? "FSR" : "bilinear", g_sharpen, g_trim ? ", the frame's edges left out" : "");
     return true;
 }
 
@@ -60,6 +63,11 @@ void nc_present_set_fxaa(bool on)
 void nc_present_set_trim(bool on)
 {
     g_trim = on;
+}
+
+void nc_present_set_sharpen(int percent)
+{
+    g_sharpen = percent < 0 ? 0 : percent > 100 ? 100 : percent;
 }
 
 void nc_present_set_upscale(int mode)
@@ -131,7 +139,9 @@ static void debug_poll(void)
     char v[PROP_VALUE_MAX] = "";
     hle_prop_get("debug.hakux.present", v);
     g_dbg.fxaa = strstr(v, "nofxaa") ? 0 : strstr(v, "fxaa") ? 1 : -1;
-    g_dbg.upscale = strstr(v, "sgsr") ? NC_UPSCALE_SGSR : strstr(v, "bilinear") ? NC_UPSCALE_BILINEAR : -1;
+    g_dbg.upscale = strstr(v, "sgsr") ? NC_UPSCALE_SGSR : strstr(v, "fsr") ? NC_UPSCALE_FSR : strstr(v, "bilinear") ? NC_UPSCALE_BILINEAR : -1;
+    const char *sharp = strstr(v, "sharp");
+    g_dbg.sharpen = sharp ? (atoi(sharp + 5) > 100 ? 100 : atoi(sharp + 5)) : -1;
     g_dbg.average = !strstr(v, "noaverage");
     g_dbg.trim = strstr(v, "notrim") ? 0 : strstr(v, "trim") ? 1 : -1;
 }
@@ -186,9 +196,11 @@ bool nc_present_frame(struct ANativeWindow *win)
     const bool fxaa = g_dbg.fxaa < 0 ? g_fxaa : g_dbg.fxaa != 0;
     const bool trim = g_dbg.trim < 0 ? g_trim : g_dbg.trim != 0;
     const int upscale = g_dbg.upscale < 0 ? g_upscale : g_dbg.upscale;
+    const int sharpen = g_dbg.sharpen < 0 ? g_sharpen : g_dbg.sharpen;
     /* what places and filters the frame, beside it and the window */
     const uint64_t key = (uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
-                         (uint64_t)g_widescreen << 5 | (uint64_t)trim << 6 | (uint64_t)(uint32_t)g_aspect << 8;
+                         (uint64_t)g_widescreen << 5 | (uint64_t)trim << 6 | (uint64_t)(uint32_t)g_aspect << 8 |
+                         (uint64_t)sharpen << 16;
     if (hle_present_unchanged(win, key)) {
         nc_dev_nv2a_display_pickup(now_ns()); /* it looked: the vblank keeps clear of it */
         wait_next_vsync();
@@ -204,6 +216,6 @@ bool nc_present_frame(struct ANativeWindow *win)
         place(fw, fh, ww, wh, &sx, &sy);
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
-    hle_present_end(sx, sy, trim ? TRIM : 0.0f, fxaa, upscale, g_dbg.average, key);
+    hle_present_end(sx, sy, trim ? TRIM : 0.0f, fxaa, upscale, (float)sharpen / 100.0f, g_dbg.average, key);
     return true;
 }

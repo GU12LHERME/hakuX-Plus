@@ -200,6 +200,18 @@
   <string name="settings_upscale_desc">Para uma imagem menor que a tela.</string>
   <string name="settings_upscale_bilinear">Bilinear</string>
   <string name="settings_upscale_sgsr">Snapdragon GSR (bordas mais nítidas)</string>
+  <string name="settings_upscale_fsr">AMD FSR 1 (bordas mais limpas, pesa um pouco mais)</string>
+  <string name="settings_sharpen">Nitidez</string>
+  <string name="settings_sharpen_desc">Realça os detalhes da imagem no tamanho da tela, com qualquer filtro.</string>
+  <string name="settings_sharpen_off">Desligada</string>
+  <string name="settings_sharpen_25">Leve</string>
+  <string name="settings_sharpen_50">Média</string>
+  <string name="settings_sharpen_75">Forte</string>
+  <string name="settings_sharpen_100">Máxima</string>
+  <string name="settings_aniso">Filtro anisotrópico</string>
+  <string name="settings_aniso_desc">Mantém chão, ruas e paredes nítidos quando vistos de lado.</string>
+  <string name="settings_aniso_game">Como o jogo pede</string>
+  <string name="settings_aniso_value">No mínimo %1$dx</string>
   <string name="settings_section_console">Console</string>
   <string name="settings_language">Idioma</string>
   <string name="settings_language_desc">Os jogos mostram textos e falas nele quando têm; os outros mantêm o próprio idioma. Vale no próximo início de um jogo.</string>
@@ -622,7 +634,13 @@
   <string name="settings_edge_trim_desc">Tira as linhas mais externas da imagem (meio por cento de cada lado), onde alguns jogos mostram cores soltas que a borda da TV escondia.</string>
   <string name="settings_sound">Mistura do som</string>
   <string name="settings_sound_desc">Se o som de um jogo ficar errado, experimente outra.</string>
-  <string name="settings_sound_bins">Automática (cada som onde o jogo o coloca)</string>
-  <string name="settings_sound_console">Completa, com os efeitos do próprio console (experimental, pesa no processador)</string>
+  <string name="settings_sound_auto">Automática (o som completo do console; se o celular não der conta, a mistura simples)</string>
+  <string name="settings_sound_bins">Simples (mais leve: sem eco nem ambiência)</string>
+  <string name="settings_sound_console">Sempre o som completo do console</string>
   <string name="settings_sound_max">Antiga (como no hakuX original)</string>
+  <string name="settings_sound_buffer">Reserva de som</string>
+  <string name="settings_sound_buffer_desc">Aumente se o som estalar ou falhar.</string>
+  <string name="settings_sound_buffer_small">Pequena (menos atraso)</string>
+  <string name="settings_sound_buffer_medium">Média</string>
+  <string name="settings_sound_buffer_large">Grande (menos falhas, cerca de 0,1 s de atraso)</string>
 </resources>

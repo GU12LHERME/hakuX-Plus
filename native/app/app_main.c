@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
+#include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/prop.h"
 #include "hw/xbox/hle/shader/ff.h"
 #include <sys/syscall.h>
@@ -574,11 +575,19 @@ EXPORT int SDL_main(int argc, char *argv[])
         if (!strncmp(argv[i], "fxaa=", 5)) {
             nc_present_set_fxaa(atoi(argv[i] + 5) != 0);
         }
-        /* sound=bins|console|max: the APU's mix (native/dev/apu/apu.c
+        if (!strncmp(argv[i], "aniso=", 6)) {
+            g_hle_aniso = (uint32_t)atoi(argv[i] + 6);
+        }
+        /* sound=auto|bins|console|max: the APU's mix (native/dev/apu/apu.c
          * config_init); debug.hakux.env's choice stays */
         if (!strncmp(argv[i], "sound=", 6)) {
-            setenv("NC_APU_DSP", !strcmp(argv[i] + 6, "console") ? "1" : "0", 0);
+            setenv("NC_APU_DSP", !strcmp(argv[i] + 6, "console") ? "1" : !strcmp(argv[i] + 6, "auto") ? "2" : "0", 0);
             setenv("NC_APU_MIX", !strcmp(argv[i] + 6, "max") ? "0" : "1", 0);
+        }
+        /* soundbuf=<frames>: the output callback's size (512: ~32 ms queued,
+         * 2048: ~130); more of it hides a busy phone's gaps */
+        if (!strncmp(argv[i], "soundbuf=", 9)) {
+            setenv("NC_APU_SAMPLES", argv[i] + 9, 0);
         }
         /* the game's 16:9 patch leaves its full-screen effects 4:3 wide (ff.h) */
         if (!strncmp(argv[i], "fill43=", 7)) {
@@ -588,7 +597,12 @@ EXPORT int SDL_main(int argc, char *argv[])
             nc_present_set_trim(atoi(argv[i] + 5) != 0);
         }
         if (!strncmp(argv[i], "upscale=", 8)) {
-            nc_present_set_upscale(!strcmp(argv[i] + 8, "sgsr") ? NC_UPSCALE_SGSR : NC_UPSCALE_BILINEAR);
+            nc_present_set_upscale(!strcmp(argv[i] + 8, "sgsr")  ? NC_UPSCALE_SGSR
+                                   : !strcmp(argv[i] + 8, "fsr") ? NC_UPSCALE_FSR
+                                                                 : NC_UPSCALE_BILINEAR);
+        }
+        if (!strncmp(argv[i], "sharpen=", 8)) {
+            nc_present_set_sharpen(atoi(argv[i] + 8));
         }
         /* vkdriver=<driver dir>|<library>|<hook library dir>: the custom
          * Vulkan driver chosen in the settings (Turnip), via adrenotools. */

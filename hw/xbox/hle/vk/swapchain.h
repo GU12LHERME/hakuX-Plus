@@ -12,7 +12,7 @@ struct ANativeWindow;
 
 /* A frame smaller than its place in the window: scaled up bilinearly, or by
  * Snapdragon Game Super Resolution (a larger one is always averaged down). */
-enum { HLE_UPSCALE_BILINEAR, HLE_UPSCALE_SGSR };
+enum { HLE_UPSCALE_BILINEAR, HLE_UPSCALE_SGSR, HLE_UPSCALE_FSR };
 
 /* This refresh would put up what win already shows (the same front frame,
  * gamma ramp, window and swapchain, and key: the caller's placement and
@@ -33,9 +33,11 @@ bool hle_present_frame(uint32_t *w, uint32_t *h);
 /* end: the frame drawn into the window's middle (sx, sy: its half size in
  * clip space, 1 the whole window), the rest black, through the display's
  * gamma ramp, and presented. trim: the part of the frame left out at each
- * side (0: all of it shown). fxaa: FXAA over each new frame first; average:
+ * side (0: all of it shown). fxaa: FXAA over each new frame first; sharpen:
+ * the picture sharpened at its size in the window, 0 (not) to 1; average:
  * false samples a frame larger than its place bilinearly too (comparisons).
  * key: what hle_present_unchanged compares next. */
-void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, bool average, uint64_t key);
+void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, float sharpen, bool average,
+                     uint64_t key);
 
 #endif

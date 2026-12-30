@@ -54,12 +54,15 @@ private val SECTIONS: List<Pair<Int, List<Overridable>>> = listOf(
     Overridable(GameSetting.RENDER_SCALE, R.string.settings_scale, SCALES.map { "$it" }, { it.renderScale.toString() }, { scaleLabel(it.toInt()) }),
     Overridable(GameSetting.FXAA, R.string.settings_fxaa, ON_OFF, { it.fxaa.toString() }, { onOff(it) }),
     Overridable(GameSetting.UPSCALE, R.string.settings_upscale, UPSCALERS, { it.upscaleFilter }, { stringResource(upscaleLabel(it)) }),
+    Overridable(GameSetting.SHARPEN, R.string.settings_sharpen, SHARPENINGS.map { "$it" }, { it.sharpen.toString() }, { stringResource(sharpenLabel(it.toInt())) }),
+    Overridable(GameSetting.ANISO, R.string.settings_aniso, ANISOTROPIES.map { "$it" }, { it.anisotropy.toString() }, { anisoLabel(it.toInt()) }),
     Overridable(GameSetting.EDGE_TRIM, R.string.settings_edge_trim, ON_OFF, { it.edgeTrim.toString() }, { onOff(it) }),
     Overridable(GameSetting.ASYNC_SHADERS, R.string.settings_async_shaders, ON_OFF, { it.asyncShaders.toString() }, { onOff(it) }),
     Overridable(GameSetting.PREBUILD_SHADERS, R.string.settings_prebuild_shaders, ON_OFF, { it.prebuildShaders.toString() }, { onOff(it) }),
   ),
   R.string.settings_section_sound to listOf(
     Overridable(GameSetting.SOUND, R.string.settings_sound, SOUNDS, { it.sound }, { stringResource(soundLabel(it)) }),
+    Overridable(GameSetting.SOUND_BUFFER, R.string.settings_sound_buffer, SOUND_BUFFERS.map { "$it" }, { it.soundBuffer.toString() }, { stringResource(soundBufferLabel(it.toInt())) }),
   ),
   R.string.settings_section_console to listOfNotNull(
     Overridable(GameSetting.LANGUAGE, R.string.settings_language, LANGUAGES, { it.language }, { languageLabel(it) }),

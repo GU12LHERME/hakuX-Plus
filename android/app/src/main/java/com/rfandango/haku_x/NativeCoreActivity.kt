@@ -284,10 +284,14 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * the screen is scaled up (a larger one is averaged down). */
     args += "fxaa=${if (settings.fxaa) 1 else 0}"
     args += "upscale=${settings.upscaleFilter}"
+    args += "sharpen=${settings.sharpen}"
+    /* Textures seen at a slant: at least this much anisotropic filtering (0: the game's own). */
+    args += "aniso=${settings.anisotropy}"
     /* The picture's outermost lines, which a television's edges hid. */
     args += "trim=${if (settings.edgeTrim) 1 else 0}"
     /* How the console's voices become the phone's two channels. */
     args += "sound=${settings.sound}"
+    args += "soundbuf=${settings.soundBuffer}"
     /* The console's video settings (widescreen, 480p/720p/1080i, the cable)
      * and its language. */
     args += "video=%x".format(settings.videoFlags())
@@ -1295,12 +1299,18 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     const val PREF_FXAA = "fxaa"
     const val PREF_EDGE_TRIM = "edge_trim"
     const val PREF_SOUND = "sound"
+    const val PREF_SOUND_BUFFER = "sound_buffer"
+    const val DEFAULT_SOUND_BUFFER = 512
+    const val SOUND_AUTO = "auto"
     const val SOUND_BINS = "bins"
     const val SOUND_CONSOLE = "console"
     const val SOUND_MAX = "max"
     const val PREF_UPSCALE = "upscale_filter"
     const val UPSCALE_BILINEAR = "bilinear"
     const val UPSCALE_SGSR = "sgsr"
+    const val UPSCALE_FSR = "fsr"
+    const val PREF_SHARPEN = "sharpen"
+    const val PREF_ANISO = "anisotropy"
 
     /** fps, average frame time (ms), last frame time (ms), 1 if push-buffer decoding renders. */
     @JvmStatic

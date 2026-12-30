@@ -199,6 +199,18 @@
   <string name="settings_upscale_desc">For a picture smaller than the screen.</string>
   <string name="settings_upscale_bilinear">Bilinear</string>
   <string name="settings_upscale_sgsr">Snapdragon GSR (sharper edges)</string>
+  <string name="settings_upscale_fsr">AMD FSR 1 (cleaner edges, a little heavier)</string>
+  <string name="settings_sharpen">Sharpening</string>
+  <string name="settings_sharpen_desc">Brings out the picture\'s detail at the screen\'s size, with any filter.</string>
+  <string name="settings_sharpen_off">Off</string>
+  <string name="settings_sharpen_25">Light</string>
+  <string name="settings_sharpen_50">Medium</string>
+  <string name="settings_sharpen_75">Strong</string>
+  <string name="settings_sharpen_100">Maximum</string>
+  <string name="settings_aniso">Anisotropic filtering</string>
+  <string name="settings_aniso_desc">Keeps floors, streets and walls sharp when seen at a slant.</string>
+  <string name="settings_aniso_game">As the game asks</string>
+  <string name="settings_aniso_value">At least %1$dx</string>
   <string name="settings_section_console">Console</string>
   <string name="settings_language">Language</string>
   <string name="settings_language_desc">Games show their text and speech in it where they have it; the others keep their own. Takes effect at the next game start.</string>
@@ -621,7 +633,13 @@
   <string name="settings_edge_trim_desc">Leaves out the outermost lines of the picture (half a percent a side), where some games show stray colours a television\'s edges hid.</string>
   <string name="settings_sound">Sound mix</string>
   <string name="settings_sound_desc">Try another one if a game\'s sound is wrong.</string>
-  <string name="settings_sound_bins">Automatic (each sound where the game places it)</string>
-  <string name="settings_sound_console">Full, with the console\'s own effects (experimental, heavy on the CPU)</string>
+  <string name="settings_sound_auto">Automatic (the console\'s full sound; if the phone can\'t keep up, the simple mix)</string>
+  <string name="settings_sound_bins">Simple (lighter: no echo or ambience)</string>
+  <string name="settings_sound_console">Always the console\'s full sound</string>
   <string name="settings_sound_max">Old (as in the original hakuX)</string>
+  <string name="settings_sound_buffer">Sound buffer</string>
+  <string name="settings_sound_buffer_desc">Raise it if the sound crackles or breaks up.</string>
+  <string name="settings_sound_buffer_small">Small (least delay)</string>
+  <string name="settings_sound_buffer_medium">Medium</string>
+  <string name="settings_sound_buffer_large">Large (fewest breaks, about 0.1 s behind)</string>
 </resources>

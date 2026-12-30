@@ -98,6 +98,12 @@ fun SettingsScreen(
   var edgeTrim by remember { mutableStateOf(prefs.edgeTrim) }
   var sound by remember { mutableStateOf(prefs.sound) }
   var soundDialog by remember { mutableStateOf(false) }
+  var sharpen by remember { mutableIntStateOf(prefs.sharpen) }
+  var sharpenDialog by remember { mutableStateOf(false) }
+  var aniso by remember { mutableIntStateOf(prefs.anisotropy) }
+  var anisoDialog by remember { mutableStateOf(false) }
+  var soundBuffer by remember { mutableIntStateOf(prefs.soundBuffer) }
+  var soundBufferDialog by remember { mutableStateOf(false) }
   var upscaleDialog by remember { mutableStateOf(false) }
   var format by remember { mutableStateOf(prefs.screenFormat) }
   var p480 by remember { mutableStateOf(prefs.video480p) }
@@ -355,6 +361,26 @@ fun SettingsScreen(
         },
         modifier = Modifier.clickable { upscaleDialog = true },
       )
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_sharpen)) },
+        supportingContent = {
+          Text(
+            stringResource(sharpenLabel(sharpen)) + ". " + stringResource(R.string.settings_sharpen_desc) + " " +
+              stringResource(R.string.settings_applies_next_start)
+          )
+        },
+        modifier = Modifier.clickable { sharpenDialog = true },
+      )
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_aniso)) },
+        supportingContent = {
+          Text(
+            anisoLabel(aniso) + ". " + stringResource(R.string.settings_aniso_desc) + " " +
+              stringResource(R.string.settings_applies_next_start)
+          )
+        },
+        modifier = Modifier.clickable { anisoDialog = true },
+      )
       SwitchItem(
         title = stringResource(R.string.settings_edge_trim),
         summary = stringResource(R.string.settings_edge_trim_desc) + " " +
@@ -394,6 +420,16 @@ fun SettingsScreen(
           )
         },
         modifier = Modifier.clickable { soundDialog = true },
+      )
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_sound_buffer)) },
+        supportingContent = {
+          Text(
+            stringResource(soundBufferLabel(soundBuffer)) + ". " + stringResource(R.string.settings_sound_buffer_desc) +
+              " " + stringResource(R.string.settings_applies_next_start)
+          )
+        },
+        modifier = Modifier.clickable { soundBufferDialog = true },
       )
 
       Section(stringResource(R.string.settings_section_updates))
@@ -501,6 +537,33 @@ fun SettingsScreen(
       onDismiss = { upscaleDialog = false },
     )
   }
+  if (sharpenDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.settings_sharpen),
+      options = SHARPENINGS.map { it to stringResource(sharpenLabel(it)) },
+      current = sharpen,
+      onPick = { sharpen = it; prefs.sharpen = it; sharpenDialog = false },
+      onDismiss = { sharpenDialog = false },
+    )
+  }
+  if (anisoDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.settings_aniso),
+      options = ANISOTROPIES.map { it to anisoLabel(it) },
+      current = aniso,
+      onPick = { aniso = it; prefs.anisotropy = it; anisoDialog = false },
+      onDismiss = { anisoDialog = false },
+    )
+  }
+  if (soundBufferDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.settings_sound_buffer),
+      options = SOUND_BUFFERS.map { it to stringResource(soundBufferLabel(it)) },
+      current = soundBuffer,
+      onPick = { soundBuffer = it; prefs.soundBuffer = it; soundBufferDialog = false },
+      onDismiss = { soundBufferDialog = false },
+    )
+  }
   if (soundDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_sound),
@@ -562,8 +625,15 @@ internal fun scaleLabel(value: Int) = if (value == 1) stringResource(R.string.se
 internal val ASPECTS = listOf("auto", "4:3", "16:9", "stretch")
 
 internal val SOUNDS =
-  listOf(NativeCoreActivity.SOUND_BINS, NativeCoreActivity.SOUND_CONSOLE, NativeCoreActivity.SOUND_MAX)
-internal val UPSCALERS = listOf(NativeCoreActivity.UPSCALE_BILINEAR, NativeCoreActivity.UPSCALE_SGSR)
+  listOf(
+    NativeCoreActivity.SOUND_AUTO, NativeCoreActivity.SOUND_BINS, NativeCoreActivity.SOUND_CONSOLE,
+    NativeCoreActivity.SOUND_MAX,
+  )
+internal val SOUND_BUFFERS = listOf(NativeCoreActivity.DEFAULT_SOUND_BUFFER, 1024, 2048)
+internal val SHARPENINGS = listOf(0, 25, 50, 75, 100)
+internal val ANISOTROPIES = listOf(0, 2, 4, 8, 16)
+internal val UPSCALERS = 
+  listOf(NativeCoreActivity.UPSCALE_BILINEAR, NativeCoreActivity.UPSCALE_SGSR, NativeCoreActivity.UPSCALE_FSR)
 internal val FORMATS = listOf(AppPrefs.FORMAT_NORMAL, AppPrefs.FORMAT_LETTERBOX, AppPrefs.FORMAT_WIDESCREEN)
 internal val CABLES = listOf(AppPrefs.AV_HDTV, AppPrefs.AV_STANDARD, AppPrefs.AV_SVIDEO)
 internal val LANGUAGES = listOf(AppPrefs.LANG_AUTO) + AppPrefs.XBOX_LANGUAGES
@@ -638,14 +708,34 @@ internal fun cableLabel(value: String) = when (value) {
 
 internal fun upscaleLabel(value: String) = when (value) {
   NativeCoreActivity.UPSCALE_SGSR -> R.string.settings_upscale_sgsr
+  NativeCoreActivity.UPSCALE_FSR -> R.string.settings_upscale_fsr
   else -> R.string.settings_upscale_bilinear
 }
 
 internal fun soundLabel(value: String) = when (value) {
+  NativeCoreActivity.SOUND_BINS -> R.string.settings_sound_bins
   NativeCoreActivity.SOUND_CONSOLE -> R.string.settings_sound_console
   NativeCoreActivity.SOUND_MAX -> R.string.settings_sound_max
-  else -> R.string.settings_sound_bins
+  else -> R.string.settings_sound_auto
 }
+
+internal fun soundBufferLabel(value: Int) = when (value) {
+  1024 -> R.string.settings_sound_buffer_medium
+  2048 -> R.string.settings_sound_buffer_large
+  else -> R.string.settings_sound_buffer_small
+}
+
+internal fun sharpenLabel(value: Int) = when (value) {
+  25 -> R.string.settings_sharpen_25
+  50 -> R.string.settings_sharpen_50
+  75 -> R.string.settings_sharpen_75
+  100 -> R.string.settings_sharpen_100
+  else -> R.string.settings_sharpen_off
+}
+
+@Composable
+internal fun anisoLabel(value: Int) =
+  if (value == 0) stringResource(R.string.settings_aniso_game) else stringResource(R.string.settings_aniso_value, value)
 
 internal fun aspectLabel(value: String) = when (value) {
   "4:3" -> R.string.settings_aspect_4_3

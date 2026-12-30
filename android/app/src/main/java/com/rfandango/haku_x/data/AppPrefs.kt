@@ -127,21 +127,39 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(NativeCoreActivity.PREF_FXAA, false)
     set(value) = sp.edit { putBoolean(NativeCoreActivity.PREF_FXAA, value) }
 
-  /** How a picture smaller than the screen is scaled up: bilinear or sgsr (read at game start). */
+  /** How a picture smaller than the screen is scaled up: bilinear, sgsr or fsr (read at game start). */
   var upscaleFilter: String
     get() = sp.getString(NativeCoreActivity.PREF_UPSCALE, NativeCoreActivity.UPSCALE_BILINEAR)
       ?: NativeCoreActivity.UPSCALE_BILINEAR
     set(value) = sp.edit { putString(NativeCoreActivity.PREF_UPSCALE, value) }
+
+  /** The picture sharpened at the screen's size, percent (0: not; read at game start). */
+  var sharpen: Int
+    get() = sp.getInt(NativeCoreActivity.PREF_SHARPEN, 0)
+    set(value) = sp.edit { putInt(NativeCoreActivity.PREF_SHARPEN, value) }
+
+  /** Anisotropic filtering, at least this much, 2 to 16 (0: the game's own; read at game start). */
+  var anisotropy: Int
+    get() = sp.getInt(NativeCoreActivity.PREF_ANISO, 0)
+    set(value) = sp.edit { putInt(NativeCoreActivity.PREF_ANISO, value) }
 
   /** The picture's outermost lines left out, as a television's edges hid them (read at game start). */
   var edgeTrim: Boolean
     get() = sp.getBoolean(NativeCoreActivity.PREF_EDGE_TRIM, true)
     set(value) = sp.edit { putBoolean(NativeCoreActivity.PREF_EDGE_TRIM, value) }
 
-  /** How the voices are mixed: bins, console (its own programs, heavy) or max (as before; read at game start). */
+  /**
+   * How the voices are mixed: auto (the console's own programs while they are heard and the phone
+   * keeps up), bins, console (its programs always) or max (as before; read at game start).
+   */
   var sound: String
-    get() = sp.getString(NativeCoreActivity.PREF_SOUND, NativeCoreActivity.SOUND_BINS) ?: NativeCoreActivity.SOUND_BINS
+    get() = sp.getString(NativeCoreActivity.PREF_SOUND, NativeCoreActivity.SOUND_AUTO) ?: NativeCoreActivity.SOUND_AUTO
     set(value) = sp.edit { putString(NativeCoreActivity.PREF_SOUND, value) }
+
+  /** The sound output's callback, in samples: 512, 1024 or 2048 (read at game start). */
+  var soundBuffer: Int
+    get() = sp.getInt(NativeCoreActivity.PREF_SOUND_BUFFER, NativeCoreActivity.DEFAULT_SOUND_BUFFER)
+    set(value) = sp.edit { putInt(NativeCoreActivity.PREF_SOUND_BUFFER, value) }
 
   // The console's video settings, as its dashboard keeps them (EEPROM video
   // flags and the AV cable): games choose their display modes from these.

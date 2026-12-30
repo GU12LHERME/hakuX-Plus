@@ -14,7 +14,9 @@
  *    pixels it covers, where a bilinear sample would skip most of them and
  *    keep the edges' stairs;
  *  - a smaller one is scaled up bilinearly, or by Snapdragon Game Super
- *    Resolution 1, which rebuilds its edges.
+ *    Resolution 1 or AMD's FSR 1 (EASU), which rebuild its edges;
+ *  - the picture sharpened at the window's size (hakuX Plus: FSR 1's RCAS,
+ *    whatever scaled it), through an image of ours.
  * FXAA is FXAA 3.11 Quality (Timothy Lottes) as PCSX2's fxaa.fx tunes it
  * (GPL-3.0-or-later); SGSR is Qualcomm's sgsr1_shader_mobile.frag
  * (BSD-3-Clause, licenses/snapdragon-gsr.license.txt).
@@ -37,21 +39,33 @@
 #include "hw/xbox/hle/vk/swapchain.h"
 
 #include <android/native_window.h>
+#include <math.h>
 
 #define T (g_ps.t)
 #define PS_FRAMES 3             /* the presenter's submits in flight */
 #define PS_RAMP 1024            /* a frame's share of the ramp buffer (768 used) */
 
-enum { P_BILINEAR, P_AREA, P_SGSR, P_FXAA, P_COUNT };
+enum { P_BILINEAR, P_AREA, P_SGSR, P_EASU, P_RCAS, P_FXAA, P_COUNT };
+
+#define SETS 3
 
 typedef struct PsFrame {
     VkCommandPool pool;
     VkCommandBuffer cb;
     VkSemaphore acquired;       /* its swapchain image is ready */
-    VkDescriptorSet set[2];     /* the window pass's, FXAA's */
+    VkDescriptorSet set[SETS];  /* the scaling pass's, FXAA's, the sharpening's */
     uint64_t value;             /* its last submit's on the timeline */
     bool ramp_stale;            /* its share of the ramp buffer is behind */
 } PsFrame;
+
+/* An image drawn into, then sampled */
+typedef struct PsImage {
+    VkImage img;
+    VkDeviceMemory mem;
+    VkImageView view;
+    VkFormat fmt;
+    uint32_t w, h;
+} PsImage;
 
 static struct {
     struct VolkDeviceTable t;
@@ -88,12 +102,9 @@ static struct {
     HleDispFrame f;
     bool have, using;           /* f held; inside hle_disp_use_begin */
     uint64_t serial;            /* frames taken */
-    /* FXAA's */
-    VkImage fx_img;
-    VkDeviceMemory fx_mem;
-    VkImageView fx_view;
-    uint32_t fx_w, fx_h;
+    PsImage fx;                 /* FXAA's */
     uint64_t fx_serial;         /* the frame it holds */
+    PsImage up;                 /* the picture at its size in the window, not yet sharpened */
     /* the display's gamma ramp */
     uint8_t ramp[3][256];
     uint32_t ramp_gen;
@@ -305,6 +316,95 @@ static const char k_fs_sgsr[] =
     "  o = ramp(color.xyz);\n"
     "}\n";
 
+/* hakuX Plus: AMD FidelityFX Super Resolution 1 (ffx_fsr1.h, MIT,
+ * licenses/fidelityfx-fsr.license.txt), its two passes for any fragment
+ * shader. EASU: twelve pixels around each window pixel, weighted along the
+ * edge that goes through it. */
+static const char k_fs_easu[] =
+    "// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT\n"
+    "vec3 aC = vec3(0.0);\n"
+    "float aW = 0.0;\n"
+    "void tap(vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c) {\n"
+    "  vec2 v = vec2(dot(off, dir), dot(off, vec2(-dir.y, dir.x))) * len;\n"
+    "  float d2 = min(dot(v, v), clp);\n"
+    "  float wB = 0.4 * d2 - 1.0, wA = lob * d2 - 1.0;\n"
+    "  wB *= wB;\n"
+    "  wA *= wA;\n"
+    "  float w = (25.0 / 16.0 * wB - 9.0 / 16.0) * wA;\n"
+    "  aC += c * w;\n"
+    "  aW += w;\n"
+    "}\n"
+    "void set(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {\n"
+    "  vec2 d = vec2(lD - lB, lE - lA);\n"
+    "  vec2 m = max(vec2(max(abs(lD - lC), abs(lC - lB)), max(abs(lE - lC), abs(lC - lA))), 1.0 / 32768.0);\n"
+    "  vec2 l = clamp(abs(d) / m, 0.0, 1.0);\n"
+    "  dir += d * w;\n"
+    "  len += dot(l, l) * w;\n"
+    "}\n"
+    "ivec2 top;\n"
+    "vec3 at(ivec2 p) { return texelFetch(u_tex, clamp(p, ivec2(0), top), 0).rgb; }\n"
+    "float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }\n"
+    "void main() {\n"
+    "  ivec2 size = textureSize(u_tex, 0);\n"
+    "  top = size - 1;\n"
+    "  vec2 pp = v_uv * vec2(size) - 0.5, fp = floor(pp);\n"
+    "  ivec2 F = ivec2(fp);\n"
+    "  pp -= fp;\n"
+    "  vec3 b = at(F + ivec2(0, -1)), c = at(F + ivec2(1, -1)), e = at(F + ivec2(-1, 0)), f = at(F),\n"
+    "       g = at(F + ivec2(1, 0)), h = at(F + ivec2(2, 0)), i = at(F + ivec2(-1, 1)), j = at(F + ivec2(0, 1)),\n"
+    "       k = at(F + ivec2(1, 1)), l = at(F + ivec2(2, 1)), n = at(F + ivec2(0, 2)), q = at(F + ivec2(1, 2));\n"
+    "  float fL = luma(f), gL = luma(g), jL = luma(j), kL = luma(k);\n"
+    "  vec2 dir = vec2(0.0);\n"
+    "  float len = 0.0;\n"
+    "  set(dir, len, (1.0 - pp.x) * (1.0 - pp.y), luma(b), luma(e), fL, gL, jL);\n"
+    "  set(dir, len, pp.x * (1.0 - pp.y), luma(c), fL, gL, luma(h), kL);\n"
+    "  set(dir, len, (1.0 - pp.x) * pp.y, fL, luma(i), jL, kL, luma(n));\n"
+    "  set(dir, len, pp.x * pp.y, gL, jL, kL, luma(l), luma(q));\n"
+    "  float dirR = dot(dir, dir);\n"
+    "  if (dirR < 1.0 / 32768.0) dir = vec2(1.0, 0.0); else dir *= inversesqrt(dirR);\n"
+    "  len *= 0.5;\n"
+    "  len *= len;\n"
+    "  float stretch = 1.0 / max(abs(dir.x), abs(dir.y));\n"
+    "  vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);\n"
+    "  float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len, clp = 1.0 / lob;\n"
+    "  tap(vec2(0.0, -1.0) - pp, dir, len2, lob, clp, b);\n"
+    "  tap(vec2(1.0, -1.0) - pp, dir, len2, lob, clp, c);\n"
+    "  tap(vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, i);\n"
+    "  tap(vec2(0.0, 1.0) - pp, dir, len2, lob, clp, j);\n"
+    "  tap(vec2(0.0, 0.0) - pp, dir, len2, lob, clp, f);\n"
+    "  tap(vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, e);\n"
+    "  tap(vec2(1.0, 1.0) - pp, dir, len2, lob, clp, k);\n"
+    "  tap(vec2(2.0, 1.0) - pp, dir, len2, lob, clp, l);\n"
+    "  tap(vec2(2.0, 0.0) - pp, dir, len2, lob, clp, h);\n"
+    "  tap(vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);\n"
+    "  tap(vec2(1.0, 2.0) - pp, dir, len2, lob, clp, q);\n"
+    "  tap(vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);\n"
+    "  o = ramp(clamp(aC / aW, min(min(f, g), min(j, k)), max(max(f, g), max(j, k))));\n"
+    "}\n";
+/* RCAS: the picture sharpened at the window's size, as much as each pixel's
+ * four neighbours allow without a halo, less on noise (a 16-bit frame's
+ * dither); extra.x: how much, 0 to 1. The ramp is in it already. */
+static const char k_fs_rcas[] =
+    "// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT\n"
+    "ivec2 top;\n"
+    "vec3 at(ivec2 p) { return texelFetch(u_tex, clamp(p, ivec2(0), top), 0).rgb; }\n"
+    "float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }\n"
+    "void main() {\n"
+    "  ivec2 size = textureSize(u_tex, 0), p = ivec2(v_uv * vec2(size));\n"
+    "  top = size - 1;\n"
+    "  vec3 b = at(p + ivec2(0, -1)), d = at(p + ivec2(-1, 0)), e = at(p), f = at(p + ivec2(1, 0)),\n"
+    "       h = at(p + ivec2(0, 1));\n"
+    "  float bL = luma(b), dL = luma(d), eL = luma(e), fL = luma(f), hL = luma(h);\n"
+    "  float hi = max(max(max(bL, dL), max(eL, fL)), hL), lo = min(min(min(bL, dL), min(eL, fL)), hL);\n"
+    "  float nz = 1.0 - 0.5 * clamp(abs(0.25 * (bL + dL + fL + hL) - eL) / max(hi - lo, 1.0 / 32768.0), 0.0, 1.0);\n"
+    "  vec3 mn4 = min(min(b, d), min(f, h)), mx4 = max(max(b, d), max(f, h));\n"
+    "  vec3 hitMin = min(mn4, e) / max(4.0 * mx4, vec3(1.0 / 32768.0));\n"
+    "  vec3 hitMax = (1.0 - max(mx4, e)) / min(4.0 * mn4 - 4.0, vec3(-1.0 / 32768.0));\n"
+    "  vec3 lobe3 = max(-hitMin, hitMax);\n"
+    "  float lobe = clamp(max(lobe3.r, max(lobe3.g, lobe3.b)), -(0.25 - 1.0 / 16.0), 0.0) * pc.extra.x * nz;\n"
+    "  o = vec4((lobe * (b + d + h + f) + e) / (4.0 * lobe + 1.0), 1.0);\n"
+    "}\n";
+
 static VkShaderModule module(HleShaderStage stage, const char *head, const char *body)
 {
     g_autofree char *src = g_strdup_printf("%s%s", head, body);
@@ -395,10 +495,10 @@ static bool init(void)
     VkPipelineLayoutCreateInfo lci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
         .pSetLayouts = &g_ps.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr };
-    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PS_FRAMES * 2 },
-                                   { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, PS_FRAMES * 2 } };
+    VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PS_FRAMES * SETS },
+                                   { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, PS_FRAMES * SETS } };
     VkDescriptorPoolCreateInfo pci = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = PS_FRAMES * 2,
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = PS_FRAMES * SETS,
         .poolSizeCount = 2, .pPoolSizes = ps };
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = PS_FRAMES * PS_RAMP,
                                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT };
@@ -427,9 +527,9 @@ static bool init(void)
                                         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
                                         .queueFamilyIndex = g_hvk.qfam };
         VkSemaphoreCreateInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-        VkDescriptorSetLayout l[2] = { g_ps.dsl, g_ps.dsl };
+        VkDescriptorSetLayout l[SETS] = { g_ps.dsl, g_ps.dsl, g_ps.dsl };
         VkDescriptorSetAllocateInfo dai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                            .descriptorPool = g_ps.dp, .descriptorSetCount = 2,
+                                            .descriptorPool = g_ps.dp, .descriptorSetCount = SETS,
                                             .pSetLayouts = l };
         if (T.vkCreateCommandPool(g_hvk.dev, &cpi, NULL, &f->pool) != VK_SUCCESS ||
             T.vkCreateSemaphore(g_hvk.dev, &si, NULL, &f->acquired) != VK_SUCCESS ||
@@ -445,14 +545,16 @@ static bool init(void)
         f->ramp_stale = true;
     }
     g_ps.vs = module(HLE_SHADER_VERTEX, k_vs, "");
-    static const char *const body[P_COUNT] = { k_fs_bilinear, k_fs_area, k_fs_sgsr, k_fs_fxaa };
+    static const char *const body[P_COUNT] = { k_fs_bilinear, k_fs_area, k_fs_sgsr, k_fs_easu,
+                                               k_fs_rcas, k_fs_fxaa };
     for (unsigned i = 0; i < P_COUNT; i++) {
         g_ps.fs[i] = module(HLE_SHADER_FRAGMENT, k_fs_head, body[i]);
     }
     g_ps.pipe[P_FXAA] = pipeline(g_ps.fs[P_FXAA], VK_FORMAT_R8G8B8A8_UNORM);
-    hle_log("hakuX-hle-back", "present: ready (shaders: bilinear %d, averaging %d, SGSR %d, FXAA %d)",
+    hle_log("hakuX-hle-back", "present: ready (shaders: bilinear %d, averaging %d, SGSR %d, FSR %d + %d, FXAA %d)",
             g_ps.fs[P_BILINEAR] != VK_NULL_HANDLE, g_ps.fs[P_AREA] != VK_NULL_HANDLE,
-            g_ps.fs[P_SGSR] != VK_NULL_HANDLE, g_ps.pipe[P_FXAA] != VK_NULL_HANDLE);
+            g_ps.fs[P_SGSR] != VK_NULL_HANDLE, g_ps.fs[P_EASU] != VK_NULL_HANDLE,
+            g_ps.fs[P_RCAS] != VK_NULL_HANDLE, g_ps.pipe[P_FXAA] != VK_NULL_HANDLE);
     return g_ps.fs[P_BILINEAR] != VK_NULL_HANDLE;
 }
 
@@ -772,50 +874,55 @@ bool hle_present_frame(uint32_t *w, uint32_t *h)
     return g_ps.have;
 }
 
-/* The FXAA image at the frame's size. */
-static bool fxaa_target(uint32_t w, uint32_t h)
+/* One of ours at a size and format (made again when either changes);
+ * false: there is none, and the pass it's for is off from here on. */
+static bool target(PsImage *t, uint32_t w, uint32_t h, VkFormat fmt, unsigned pass)
 {
-    if (g_ps.fx_img && g_ps.fx_w == w && g_ps.fx_h == h) {
+    if (t->img && t->w == w && t->h == h && t->fmt == fmt) {
         return true;
     }
-    if (g_ps.fx_img) {
+    if (t->img) {
         wait_value(g_ps.submitted);
-        T.vkDestroyImageView(g_hvk.dev, g_ps.fx_view, NULL);
-        T.vkDestroyImage(g_hvk.dev, g_ps.fx_img, NULL);
-        T.vkFreeMemory(g_hvk.dev, g_ps.fx_mem, NULL);
-        g_ps.fx_img = VK_NULL_HANDLE;
+        T.vkDestroyImageView(g_hvk.dev, t->view, NULL);
+        T.vkDestroyImage(g_hvk.dev, t->img, NULL);
+        T.vkFreeMemory(g_hvk.dev, t->mem, NULL);
     }
+    memset(t, 0, sizeof(*t));
     VkImageCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-        .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = { w, h, 1 }, .mipLevels = 1, .arrayLayers = 1,
+        .format = fmt, .extent = { w, h, 1 }, .mipLevels = 1, .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED };
-    if (T.vkCreateImage(g_hvk.dev, &ici, NULL, &g_ps.fx_img) != VK_SUCCESS) {
-        g_ps.fx_img = VK_NULL_HANDLE;
+    VkMemoryRequirements mr = { 0 };
+    bool ok = T.vkCreateImage(g_hvk.dev, &ici, NULL, &t->img) == VK_SUCCESS;
+    if (ok) {
+        T.vkGetImageMemoryRequirements(g_hvk.dev, t->img, &mr);
+        int mt = hle_vk_memtype(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+        VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                     .allocationSize = mr.size, .memoryTypeIndex = (uint32_t)mt };
+        VkImageViewCreateInfo vci = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->img,
+            .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
+            .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        ok = mt >= 0 && T.vkAllocateMemory(g_hvk.dev, &mai, NULL, &t->mem) == VK_SUCCESS &&
+             T.vkBindImageMemory(g_hvk.dev, t->img, t->mem, 0) == VK_SUCCESS &&
+             T.vkCreateImageView(g_hvk.dev, &vci, NULL, &t->view) == VK_SUCCESS;
+        if (!ok) {
+            T.vkDestroyImage(g_hvk.dev, t->img, NULL);
+            T.vkFreeMemory(g_hvk.dev, t->mem, NULL);
+        }
+    }
+    if (!ok) {
+        hle_log("hakuX-hle-back", "present: no %ux%u image: %s off", w, h, pass == P_FXAA ? "FXAA" : "sharpening");
+        memset(t, 0, sizeof(*t));
+        g_ps.pipe[pass] = VK_NULL_HANDLE;
+        g_ps.fs[pass] = VK_NULL_HANDLE; /* not made again with another swapchain */
         return false;
     }
-    VkMemoryRequirements mr;
-    T.vkGetImageMemoryRequirements(g_hvk.dev, g_ps.fx_img, &mr);
-    int mt = hle_vk_memtype(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
-    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                                 .allocationSize = mr.size, .memoryTypeIndex = (uint32_t)mt };
-    VkImageViewCreateInfo vci = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_ps.fx_img,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM,
-        .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-    if (mt < 0 || T.vkAllocateMemory(g_hvk.dev, &mai, NULL, &g_ps.fx_mem) != VK_SUCCESS ||
-        T.vkBindImageMemory(g_hvk.dev, g_ps.fx_img, g_ps.fx_mem, 0) != VK_SUCCESS ||
-        T.vkCreateImageView(g_hvk.dev, &vci, NULL, &g_ps.fx_view) != VK_SUCCESS) {
-        hle_log("hakuX-hle-back", "present: no %ux%u FXAA image: FXAA off", w, h);
-        T.vkDestroyImage(g_hvk.dev, g_ps.fx_img, NULL);
-        g_ps.fx_img = VK_NULL_HANDLE;
-        g_ps.pipe[P_FXAA] = VK_NULL_HANDLE;
-        return false;
-    }
-    g_ps.fx_w = w;
-    g_ps.fx_h = h;
-    g_ps.fx_serial = 0;
+    t->w = w;
+    t->h = h;
+    t->fmt = fmt;
     return true;
 }
 
@@ -868,12 +975,30 @@ static void rendering(VkCommandBuffer cb, VkImageView v, uint32_t w, uint32_t h,
     T.vkCmdBeginRendering(cb, &ri);
 }
 
+/* A pass into one of ours: open (its old picture dropped), and done (to be sampled). */
+static void draw_into(VkCommandBuffer cb, const PsImage *t)
+{
+    barrier(cb, t->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    rendering(cb, t->view, t->w, t->h, false);
+}
+
+static void drawn(VkCommandBuffer cb, const PsImage *t)
+{
+    T.vkCmdEndRendering(cb);
+    barrier(cb, t->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
 /* How the frame meets the window, logged when that changes. */
-static void log_path(unsigned p, bool fxaa, uint32_t vw, uint32_t vh)
+static void log_path(unsigned p, bool fxaa, bool sharp, uint32_t vw, uint32_t vh)
 {
     static unsigned s_p = ~0u;
     static bool s_fxaa;
     static uint32_t s_w, s_h, s_vw, s_vh;
+    p |= sharp ? 16 : 0;
     if (p == s_p && fxaa == s_fxaa && g_ps.f.w == s_w && g_ps.f.h == s_h && vw == s_vw && vh == s_vh) {
         return;
     }
@@ -883,11 +1008,14 @@ static void log_path(unsigned p, bool fxaa, uint32_t vw, uint32_t vh)
     s_h = g_ps.f.h;
     s_vw = vw;
     s_vh = vh;
-    hle_log("hakuX-hle-back", "present: %ux%u%s into %ux%u: %s", s_w, s_h, fxaa ? " after FXAA" : "", vw, vh,
-            p == P_AREA ? "averaged down" : p == P_SGSR ? "scaled up by SGSR" : "bilinear");
+    p &= 15;
+    hle_log("hakuX-hle-back", "present: %ux%u%s into %ux%u: %s%s", s_w, s_h, fxaa ? " after FXAA" : "", vw, vh,
+            p == P_AREA ? "averaged down" : p == P_SGSR ? "scaled up by SGSR" :
+            p == P_EASU ? "scaled up by FSR" : "bilinear", sharp ? ", sharpened" : "");
 }
 
-void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, bool average, uint64_t key)
+void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, float sharpen, bool average,
+                     uint64_t key)
 {
     g_ps.shown = false;
     PsFrame *f = &g_ps.fr[g_ps.cur];
@@ -923,39 +1051,29 @@ void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, boo
      * wait on the render timeline at the frame's value sent the submit down
      * a slow path on Qualcomm's driver (Halo 2 at 30 fps, Adreno 830). */
     if (g_ps.have) {
-        if (fxaa && g_ps.pipe[P_FXAA] && fxaa_target(g_ps.f.w, g_ps.f.h)) {
+        if (fxaa && g_ps.pipe[P_FXAA] && target(&g_ps.fx, g_ps.f.w, g_ps.f.h, VK_FORMAT_R8G8B8A8_UNORM, P_FXAA)) {
             if (g_ps.fx_serial != g_ps.serial) {
-                barrier(cb, g_ps.fx_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
-                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-                rendering(cb, g_ps.fx_view, g_ps.f.w, g_ps.f.h, false);
+                draw_into(cb, &g_ps.fx);
                 static const float whole[16] = { -1.0f, -1.0f, 1.0f, 1.0f, 0, 0, 0, 0, 1.0f, 0, 0, 1.0f };
                 quad(cb, f, 1, g_ps.pipe[P_FXAA], g_ps.f.view, whole, g_ps.f.w, g_ps.f.h);
-                T.vkCmdEndRendering(cb);
-                barrier(cb, g_ps.fx_img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+                drawn(cb, &g_ps.fx);
                 g_ps.fx_serial = g_ps.serial;
             }
-            src = g_ps.fx_view;
+            src = g_ps.fx.view;
             fxaa_done = true;
         }
     }
-    VkImage dst = g_ps.img[g_ps.idx];
-    barrier(cb, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    rendering(cb, g_ps.view[g_ps.idx], iw, ih, true);
+    /* the frame's pixels per window pixel: over 1 (either axis) averaged
+     * down, under 1 scaled up as chosen */
+    const float vw = sx * (float)ww, vh = sy * (float)wh;
+    const float seen = 1.0f - 2.0f * trim;
+    const uint32_t uw = MAX((uint32_t)(vw + 0.5f), 1u), uh = MAX((uint32_t)(vh + 0.5f), 1u);
+    unsigned p = P_BILINEAR;
+    float pc[16] = { -sx, -sy, sx, sy, 0.0f, 0.0f, 0.0f, 0.0f,
+                     g_ps.rot[0], g_ps.rot[1], g_ps.rot[2], g_ps.rot[3], trim, trim, 0.0f, 0.0f };
+    bool sharp = false;
     if (g_ps.have) {
-        /* the frame's pixels per window pixel: over 1 (either axis) averaged
-         * down, under 1 scaled up as chosen */
-        const float vw = sx * (float)ww, vh = sy * (float)wh;
-        const float seen = 1.0f - 2.0f * trim;
         const float rx = (float)g_ps.f.w * seen / vw, ry = (float)g_ps.f.h * seen / vh;
-        unsigned p = P_BILINEAR;
-        float pc[16] = { -sx, -sy, sx, sy, 0.0f, 0.0f, 0.0f, 0.0f,
-                         g_ps.rot[0], g_ps.rot[1], g_ps.rot[2], g_ps.rot[3], trim, trim, 0.0f, 0.0f };
         if ((rx > 1.01f || ry > 1.01f) && average && g_ps.pipe[P_AREA]) {
             p = P_AREA;
             pc[4] = rx;
@@ -966,9 +1084,35 @@ void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, boo
             pc[5] = 1.0f / (float)g_ps.f.h;
             pc[6] = (float)g_ps.f.w;
             pc[7] = (float)g_ps.f.h;
+        } else if ((rx < 0.99f || ry < 0.99f) && upscale == HLE_UPSCALE_FSR && g_ps.pipe[P_EASU]) {
+            p = P_EASU;
         }
-        quad(cb, f, 0, g_ps.pipe[p], src, pc, iw, ih);
-        log_path(p, fxaa_done, (uint32_t)(vw + 0.5f), (uint32_t)(vh + 0.5f));
+        /* sharpened: scaled into an image of the picture's size first (the
+         * window's format: the same pipelines draw it), upright */
+        sharp = sharpen > 0.0f && g_ps.pipe[P_RCAS] && target(&g_ps.up, uw, uh, g_ps.fmt, P_RCAS);
+        if (sharp) {
+            static const float k_whole[4] = { -1.0f, -1.0f, 1.0f, 1.0f }, k_upright[4] = { 1.0f, 0, 0, 1.0f };
+            float up[16];
+            memcpy(up, pc, sizeof(up));
+            memcpy(up, k_whole, sizeof(k_whole));
+            memcpy(up + 8, k_upright, sizeof(k_upright));
+            draw_into(cb, &g_ps.up);
+            quad(cb, f, 0, g_ps.pipe[p], src, up, uw, uh);
+            drawn(cb, &g_ps.up);
+        }
+    }
+    VkImage dst = g_ps.img[g_ps.idx];
+    barrier(cb, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    rendering(cb, g_ps.view[g_ps.idx], iw, ih, true);
+    if (g_ps.have) {
+        if (sharp) {
+            pc[4] = exp2f(-2.0f * (1.0f - MIN(sharpen, 1.0f)));     /* RCAS's stops: 2 to 0 */
+            pc[12] = pc[13] = 0.0f;
+        }
+        quad(cb, f, sharp ? 2 : 0, g_ps.pipe[sharp ? P_RCAS : p], sharp ? g_ps.up.view : src, pc, iw, ih);
+        log_path(p, fxaa_done, sharp, uw, uh);
     }
     T.vkCmdEndRendering(cb);
     barrier(cb, dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
