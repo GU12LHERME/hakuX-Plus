@@ -1,0 +1,95 @@
+# The GPU against a real console's: abaire's nxdk_pgraph_tests run by the APK's core on an arm64 Android
+# (redroid, its GPU SwiftShader), every picture compared with the one an Xbox gave
+# (nxdk_pgraph_tests_golden_results). Slow; runs when these files change, or by hand.
+name: GPU test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The build whose APK is tested (a run id; the latest without one)
+        default: ''
+  push:
+    branches: [plus]
+    paths: ['tools/ci/gpu_*', '.github/workflows/gpu-test.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gpu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v5
+      - name: The APK, the tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          [ -n "$RUN" ] || { [ -s tools/ci/gpu_apk ] && RUN=$(cat tools/ci/gpu_apk); }
+          [ -n "$RUN" ] || RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=hakuX-Plus-apk&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          echo "the APK of run $RUN"
+          gh run download "$RUN" -n hakuX-Plus-apk -D out
+          curl -fsSL https://github.com/abaire/nxdk_pgraph_tests/releases/latest/download/nxdk_pgraph_tests_xiso.iso -o tests.iso
+          curl -fsSL https://raw.githubusercontent.com/abaire/nxdk_pgraph_tests/refs/heads/pages_doxygen/sample-config.json -o sample.json
+          ls -la tests.iso sample.json
+      - name: Android
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q adb > /dev/null
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          docker run -itd --privileged --name android -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=640 androidboot.redroid_height=480 androidboot.redroid_dpi=160 \
+            androidboot.redroid_fps=30 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1 > /dev/null
+          for i in $(seq 60); do
+            adb connect localhost:5555 > /dev/null 2>&1
+            [ "$(adb -s localhost:5555 shell getprop sys.boot_completed 2> /dev/null)" = 1 ] && { adb devices; exit 0; }
+            sleep 3
+          done
+          echo "::error::Android didn't start"; docker logs android | tail -40; exit 1
+      - name: The tests
+        run: |
+          export ONLY=$(cat tools/ci/gpu_only 2> /dev/null || true)
+          python3 tools/ci/gpu_run.py out/*.apk tests.iso sample.json golden ${{ matrix.shard }} 8 pictures
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pictures-${{ matrix.shard }}
+          path: pictures
+
+  compare:
+    needs: run
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: pictures-*
+          path: pictures
+          merge-multiple: true
+      - name: Against the console's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 https://github.com/abaire/nxdk_pgraph_tests_golden_results.git golden
+          python3 -c 'import numpy, PIL' 2> /dev/null || sudo apt-get install -y -q python3-numpy python3-pil > /dev/null
+          [ -s tools/ci/gpu_base ] && gh run download "$(cat tools/ci/gpu_base)" -n gpu-table -D base || true
+          cat pictures/stopped-*.txt | sort -u
+          SHOW=$(cat tools/ci/gpu_show 2> /dev/null || echo 2) PICK=$(cat tools/ci/gpu_pick 2> /dev/null || true) \
+            python3 tools/ci/gpu_compare.py pictures golden/results table base/table.json
+      - uses: actions/upload-artifact@v5
+        with:
+          name: gpu-table
+          path: table
