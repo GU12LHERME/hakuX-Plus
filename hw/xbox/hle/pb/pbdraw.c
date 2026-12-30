@@ -167,16 +167,21 @@ typedef struct PbTex {
 static struct {
     uint64_t seq;
     uint64_t page[128 * 256], block[128 * 4];   /* 128 MB of pages, of 64 each */
+    uint64_t at[128 * 256], bat[128 * 4];       /* g_pd.wseq then, + 1 (0: never) */
 } g_taken;
+
+static uint64_t draws_now(void);
 
 static bool mem_take(uint32_t pa, uint32_t len)
 {
     const bool w = hle_mem_written(pa, len);
     if (w && len) {
         const uint32_t n = ARRAY_SIZE(g_taken.page);
+        const uint64_t now = draws_now() + 1;
         g_taken.seq++;
         for (uint32_t p = pa >> 12; p <= (pa + len - 1) >> 12 && p < n; p++) {
             g_taken.page[p] = g_taken.block[p / 64] = g_taken.seq;
+            g_taken.at[p] = g_taken.bat[p / 64] = now;
         }
     }
     return w;
@@ -915,6 +920,41 @@ static void obj_edges_set(PbObj *o)
 static bool obj_written(const PbObj *o)
 {
     return span_written(o->d.pa, o->d.pitch * o->d.h, o->edge_hash);
+}
+
+static uint64_t draws_now(void)
+{
+    return g_pd.wseq;
+}
+
+/* obj_written, and the writes there since o's last draw that others over its
+ * memory were told of first (mem_take): the CPU's texels over several old
+ * depth targets were told to one, and the next was sampled for them
+ * (nxdk_pgraph_tests' shadow maps after ones rendered at their address) */
+static bool obj_written_since(PbObj *o)
+{
+    if (obj_written(o)) {
+        return true;
+    }
+    const uint32_t lo = o->d.pa, hi = lo + o->d.pitch * o->d.h, n = ARRAY_SIZE(g_taken.at);
+    const uint32_t p0 = lo >> 12, pl = MIN((hi - 1) >> 12, n - 1);
+    for (uint32_t p = p0; p <= pl; p++) {
+        if (g_taken.bat[p / 64] <= o->written) {
+            p |= 63;                    /* none of the block's */
+            continue;
+        }
+        if (g_taken.at[p] <= o->written) {
+            continue;
+        }
+        if (p != p0 && p != pl) {
+            return true;
+        }
+        const uint32_t a = MAX(lo, p << 12), b = MIN(hi, (p << 12) + 4096);
+        if (span_hash(a, b - a) != o->edge_hash[p != p0]) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* A texture was defined from [pa, pa + len): the memory holds the title's
@@ -3053,7 +3093,7 @@ static bool reused_memory(PbObj *o, const HleFmtInfo *oi, const HleFmtInfo *fi, 
     if (obj_superseded(o) || (oi->flags & HLE_FI_DEPTH && !o->written)) {
         return true;
     }
-    if (!obj_written(o)) {
+    if (!obj_written_since(o)) {
         return false;
     }
     o->mem_seq = g_pd.wseq;
