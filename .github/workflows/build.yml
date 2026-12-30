@@ -7,7 +7,7 @@ on:
   push:
     branches: [plus]
     tags: ['v*']
-    paths-ignore: ['**.md', 'tools/ci/**', '.github/workflows/app-test.yml', '.github/workflows/core-test.yml', '.github/workflows/gpu-test.yml']
+    paths-ignore: ['**.md', 'tools/ci/**', '.github/workflows/app-test.yml', '.github/workflows/core-test.yml', '.github/workflows/gpu-test.yml', '.github/workflows/stress.yml']
   workflow_dispatch:
 
 permissions:

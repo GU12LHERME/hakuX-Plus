@@ -279,9 +279,36 @@ static uint32_t pmc_intr(void)
     return v;
 }
 
+static bool irq_level(void)
+{
+    return (ld(NV_PMC_INTR_EN_0) & 1) && pmc_intr();
+}
+
+/* hakuX Plus: the registers it looks at are written by the guest's CPU, the
+ * decoder (a trap) and the vblank's thread. One that had looked before
+ * another's write could still set the line after it: the guest's handler
+ * done with a trap and interrupts on again, the decoder at the next trap
+ * having seen them off, the line went down with the trap pending. It rose
+ * again at the next vblank, the picture a frame late (nxdk's samples: one
+ * frame in twenty of theirs). Whoever sets it last looks again after. */
 static void update_irq(void)
 {
-    nc_irq_set(NV2A_IRQ, (ld(NV_PMC_INTR_EN_0) & 1) && pmc_intr());
+    bool level = irq_level();
+    for (;;) {
+        nc_irq_set(NV2A_IRQ, level);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        const bool now = irq_level();
+        if (now == level) {
+            return;
+        }
+        level = now;
+        static unsigned s_late;
+        const unsigned n = __atomic_add_fetch(&s_late, 1, __ATOMIC_RELAXED);
+        if (!(n & (n - 1))) {           /* the 1st, 2nd, 4th, ... */
+            nc_log("hakuX-native-irq", "nv2a: the line set %s by an older look (%u so far)",
+                   now ? "down" : "up", n);
+        }
+    }
 }
 
 /* ---- PTIMER's alarm ---- */

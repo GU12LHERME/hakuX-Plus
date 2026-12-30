@@ -1,0 +1,73 @@
+# The programs of the core test started over and over on eight machines, for what fails once in hundreds
+# (tools/ci/stress: "<minutes> <program>...", and tools/ci/stress_apk: the build run whose APK it is).
+name: Stress
+
+on:
+  push:
+    branches: [plus]
+    paths: ['tools/ci/stress', 'tools/ci/stress.py', '.github/workflows/stress.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: stress
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: xbox
+          key: nxdk-${{ hashFiles('tools/ci/core_programs.sh', 'tools/ci/xbox_*.py', 'tools/ci/xbox_bench/*') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash tools/ci/core_programs.sh xbox
+      - uses: actions/upload-artifact@v5
+        with:
+          name: xbox-programs
+          path: xbox
+
+  android:
+    needs: programs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: xbox-programs
+          path: xbox
+      - name: The APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$(cat tools/ci/stress_apk)" -n hakuX-Plus-apk -D out
+      - name: Android
+        run: |
+          uname -a; getconf PAGESIZE; grep -m1 Features /proc/cpuinfo; nproc
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q adb python3-pil > /dev/null
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          grep binder /proc/filesystems /proc/devices || true
+          docker run -itd --privileged --name android -p 5555:5555 redroid/redroid:14.0.0_64only-latest \
+            androidboot.redroid_width=1280 androidboot.redroid_height=720 androidboot.redroid_dpi=240 \
+            androidboot.redroid_fps=60 androidboot.redroid_gpu_mode=guest androidboot.use_memfd=1 > /dev/null
+          for i in $(seq 60); do
+            adb connect localhost:5555 > /dev/null 2>&1
+            [ "$(adb -s localhost:5555 shell getprop sys.boot_completed 2> /dev/null)" = 1 ] && { adb devices; exit 0; }
+            sleep 3
+          done
+          echo "::error::Android didn't start"
+          docker ps -a; docker logs android | tail -40; docker exec android logcat -d | tail -80 || true
+          exit 1
+      - name: Over and over
+        run: python3 tools/ci/stress.py out/*.apk xbox $(cat tools/ci/stress)
