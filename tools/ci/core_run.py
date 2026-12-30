@@ -293,7 +293,7 @@ def filters(name):
     from PIL import Image, ImageChops, ImageStat
     print(f"\n=== the upscaling filters, on {name}")
     seen, bad = {}, []
-    for show in ("bilinear", "sgsr", "fsr", "bilinear sharp50", "bilinear sharp100", "fsr sharp50"):
+    for show in ("bilinear", "fsr sharp50", "sgsr", "fsr", "bilinear sharp100", "fsr sharp100", "bilinear"):
         sh(f"setprop debug.hakux.present '{show} notrim'; logcat -c")
         time.sleep(5)
         im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("L").crop((330, 60, 950, 400))
@@ -306,6 +306,8 @@ def filters(name):
               sh("logcat -d -v brief | grep -oE 'present: .* into .*' | tail -1").strip())
         if off > 12 or edge < 2:
             bad.append(show)
+        if show == "fsr sharp50":
+            picture()
     sh("setprop debug.hakux.present ''")
     if bad:
         raise SystemExit("error: filters: " + ", ".join(bad))
