@@ -90,6 +90,11 @@ typedef struct HlePshKey {
                                            v1 (a shader without one) */
     uint8_t sblend;                     /* the NV2A's signed blend equations (ff.h
                                            HleFfPsKey.sblend) */
+    /* Colour keys (hakuX Plus): D3DTSS_COLORKEYOP of each stage (2 bits: 1 the
+     * texel's alpha goes to 0, 2 its colour too, 3 the pixel is dropped), the
+     * stages whose format has no alpha to compare (bits 0-3), the colours */
+    uint8_t ckey_op, ckey_x;
+    uint32_t ckey[4];
 } HlePshKey;
 #define HLE_PSH_TWOSIDE 0x20u           /* HlePshKey.vol: a back face's colours are the back ones */
 #define HLE_PSH_RECT 0x10u              /* HlePshKey.vol: a linear texture kept to its size */

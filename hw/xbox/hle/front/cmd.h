@@ -254,6 +254,7 @@ typedef struct HleCmdState {
                                    0: D3D scales by xs/ys itself (supersampling) */
     uint32_t zclamp;            /* NV2A ZMIN_MAX_CONTROL ZCLAMP_EN: depth past the near
                                    and far planes is clamped to them, not clipped */
+    uint32_t ckey[4];           /* SET_COLOR_KEY_COLOR of each stage (hakuX Plus) */
     uint32_t misc;              /* HLE_ST_*: the logic op, two-sided lighting (hakuX Plus) */
 } HleCmdState;
 #define HLE_ST_LOGIC    0x10u   /* SET_LOGIC_OP_ENABLE: the op in bits 0..3, instead of blending */

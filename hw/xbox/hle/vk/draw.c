@@ -66,7 +66,7 @@ enum {
     TSS_BUMPENVMAT00 = 22,      /* 00, 01, 10, 11: SetTextureState_BumpEnv pushes types
                                    22..25 to BUMP_ENV_MAT 0..3 (Otogi 0xf5c50) */
     TSS_BUMPENVLSCALE = 26, TSS_BUMPENVLOFFSET,
-    TSS_TEXCOORDINDEX = 28, TSS_BORDERCOLOR = 29,
+    TSS_TEXCOORDINDEX = 28, TSS_BORDERCOLOR = 29, TSS_MAXLOD = 30,
 };
 
 /* Two floats (bits) as IEEE halves, a in the low 16 bits (GLSL
@@ -1661,7 +1661,9 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down)
                    (uint64_t)(tss[TSS_ADDRESSW] & 7) << 15 | (uint64_t)base << 18 |
                    (uint64_t)(aniso - 1) << 22 |
                    (uint64_t)tss[TSS_BORDERCOLOR] << 32;
-    uint64_t key2 = tss[TSS_MIPMAPLODBIAS] | (uint64_t)lod_down << 32;
+    /* the least detailed level it may use, 4.8 fixed (kelvin.c) */
+    const uint32_t maxlod = tss[TSS_MAXLOD] && tss[TSS_MAXLOD] - 1 < 0xF00 ? tss[TSS_MAXLOD] : 0;
+    uint64_t key2 = tss[TSS_MIPMAPLODBIAS] | (uint64_t)lod_down << 32 | (uint64_t)maxlod << 44;
     /* one per stage a draw: the index last found for the key's hash, before the scan
      * (64 of them collided often enough to be ~2% of the render thread) */
     static uint16_t hot[1024];
@@ -1718,7 +1720,8 @@ static uint32_t sampler_index(const uint32_t *tss, uint32_t lod_down)
         .mipLodBias = bias, .minLod = (float)base,
         .anisotropyEnable = aniso > 1,
         .maxAnisotropy = MIN((float)aniso, g_hvk.caps.max_aniso),
-        .maxLod = mip ? VK_LOD_CLAMP_NONE : base + 0.25f,
+        .maxLod = !mip ? base + 0.25f : maxlod ? MAX((float)(maxlod - 1) / 256.0f, (float)base)
+                                               : VK_LOD_CLAMP_NONE,
         .borderColor = border };
     VkSampler s;
     if (T.vkCreateSampler(g_hvk.dev, &sci, NULL, &s) != VK_SUCCESS) {
@@ -3584,6 +3587,14 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         }
         for (unsigned st = 0; st < 4; st++) {
             k.pk.alpha_kill |= (c->tex[st] && s->tss[st][TSS_ALPHAKILL] != 0) << st;
+            const uint32_t ckop = s->tss[st][TSS_COLORKEYOP] & 3;
+            const HleVkTex *kt = c->tex[st] && ckop ? tex_find(c->tex[st]) : NULL;
+            if (kt) {
+                k.pk.ckey_op |= (uint8_t)(ckop << 2 * st);
+                k.pk.ckey_x |= (uint8_t)((kt->xfmt == HLE_XFMT_X1R5G5B5 || kt->xfmt == HLE_XFMT_LIN_X1R5G5B5 ||
+                                          kt->xfmt == HLE_XFMT_X8R8G8B8 || kt->xfmt == HLE_XFMT_LIN_X8R8G8B8) << st);
+                k.pk.ckey[st] = s->ckey[st];
+            }
         }
         for (unsigned st = 0; st < 4; st++) {
             unsigned sf = shadow_fmt(c->tex[st]);

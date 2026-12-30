@@ -41,6 +41,7 @@ enum {
     TSS_COLORKEYOP, TSS_COLORSIGN, TSS_ALPHAKILL,
     TSS_BUMPENVMAT00 = 22,              /* .. 11, then LSCALE, LOFFSET */
     TSS_BORDERCOLOR = 29,
+    TSS_MAXLOD = 30,                    /* TEXTURE_CONTROL0's, 4.8 fixed, + 1 (0: none given) */
 };
 
 static struct {
@@ -164,6 +165,7 @@ static void tss(uint32_t *t, unsigned s)
     float bias = lod / 256.0f;
     memcpy(&t[TSS_MIPMAPLODBIAS], &bias, 4);
     t[TSS_MAXMIPLEVEL] = (ctl0 >> 26) & 0xF;            /* min LOD clamp, 4.8 */
+    t[TSS_MAXLOD] = ((ctl0 >> 6) & 0xFFF) + 1;
     t[TSS_COLORKEYOP] = ctl0 & 3;
     t[TSS_ALPHAKILL] = (ctl0 >> 2) & 1;
     t[TSS_COLORSIGN] = filt & 0xF0000000u;
@@ -274,6 +276,9 @@ void hle_kelvin_state(HleCmdState *st)
     }
     if (W(0x03B8)) {
         st->spec = R(0x03B8) != 0;
+    }
+    for (unsigned s = 0; s < 4; s++) {
+        st->ckey[s] = R(0x0AE0 + 4 * s);
     }
     /* SET_LOGIC_OP_ENABLE, SET_LOGIC_OP (GL's, 0x1500 + op), SET_LIGHT_TWO_SIDE_ENABLE */
     st->misc = (W(0x17BC) && R(0x17BC) ? HLE_ST_LOGIC | ((W(0x17C0) ? R(0x17C0) : 0x1503) & 15) : 0) |
