@@ -233,7 +233,7 @@ static const char *k_cmp[8] = {
  * the four results bilinearly weighted (percentage-closer filtering). */
 static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d)
 {
-    static const char *const k_max[4] = { "1.0", "16777215.0", "65535.0", "511.9375" };
+    static const char *const k_max[4] = { "1.0e30", "16777215.0", "65535.0", "511.9375" };
     static const char *const k_op[8] = { "", "lessThan", "equal", "lessThanEqual", "greaterThan",
                                          "notEqual", "greaterThanEqual", "" };
     unsigned func = (k->shadow >> 4) & 7, fmt = (k->shadow_fmt >> (2 * s)) & 3;
@@ -250,12 +250,13 @@ static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d
            /* a scaled surface's texel coordinates: sz / the resolution scale */
            "      uv /= sz / ((pc.flags & (256u << %uu)) != 0u ? float(pc.flags >> 24) : 1.0);\n"
            "    float m = %s, r = %s;\n"
-           "    vec4 d = textureGather(sampler2D(uTex2D[nonuniformEXT(ti)], "
-           "uSmp[nonuniformEXT(si)]), uv) * m;\n"
+           "    vec4 d = %s(textureGather(sampler2D(uTex2D[nonuniformEXT(ti)], "
+           "uSmp[nonuniformEXT(si)]), uv) * m);\n"
            "    vec4 p = vec4(%s(d, vec4(r)));\n"
            "    vec2 f = fract(uv * sz - 0.5);\n"
            "    t%u = vec4(mix(mix(p.w, p.z, f.x), mix(p.x, p.y, f.x), f.y));\n",
-        s, s, s, s, s, s, k_max[fmt], r, k_op[func], s);
+        /* (the integer formats' as integers: an EQUAL that rounding missed) */
+        s, s, s, s, s, s, k_max[fmt], r, fmt == 1 || fmt == 2 ? "round" : "", k_op[func], s);
     if (k->debug == 17) {               /* debug view 17: stored depth, r, result */
         put(b, "    shdbg = vec4(d.x / m, r / m, t%u.x, 1.0);\n", s);
     }
@@ -280,6 +281,18 @@ static void alpha_kill(Buf *b, const HlePshKey *k, unsigned s, unsigned m)
         m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
         put(b, "  if (t%u.a == 0.0) discard;\n", s);
     }
+}
+
+/* Stage in's texel as the bytes its memory holds: signed ones back to them */
+static const char *raw_in(const HlePshKey *k, unsigned in, char s[64])
+{
+    const unsigned sg = k->signs >> 4 * in & 15;
+    if (sg) {
+        snprintf(s, 64, "raws(t%u, bvec4(%u, %u, %u, %u))", in, sg >> 1 & 1, sg >> 2 & 1, sg >> 3, sg & 1);
+    } else {
+        snprintf(s, 64, "t%u", in);
+    }
+    return s;
 }
 
 size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsupported)
@@ -365,16 +378,27 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             "vec3 dmap(uint m, vec4 c) {\n"
             "  if (m == 0u) return c.rgb;\n"
             "%s"
-            "  if (m == 3u) { vec3 v = floor(c.rgb * 255.0 + 0.5);\n"
-            "    return mix(v, v - 256.0, greaterThanEqual(v, vec3(128.0))) / 127.0; }\n"
-            "  if (m >= 4u) { vec2 h = c.rg * 2.0 - 1.0;\n"
-            "    return vec3(h, m == 4u ? 1.0 : sqrt(max(1.0 - dot(h, h), 0.0))); }\n"
-            "  return c.rgb * 2.0 - 1.0;\n"
+            "  vec3 v = c.rgb * 255.0;\n"
+            /* D3D's (128 is 0), GL's and plain two's complement */
+            "  if (m == 1u) return (v - 128.0) / 127.0;\n"
+            "  if (m == 2u) return mix(v + 0.5, v - 255.5, greaterThanEqual(v, vec3(127.5))) / 127.5;\n"
+            "  if (m == 3u) return mix(v, v - 256.0, greaterThanEqual(v, vec3(127.5))) / 127.0;\n"
+            /* the halves (hi A:R, lo G:B) likewise, z the hemisphere's */
+            "  uvec4 i = uvec4(c * 255.0 + 0.5);\n"
+            "  vec2 h = vec2(float(i.a << 8 | i.r), float(i.g << 8 | i.b));\n"
+            "  h = m == 5u ? (h - 32768.0) / 32767.0 :\n"
+            "      m == 6u ? mix(h + 0.5, h - 65535.5, greaterThanEqual(h, vec2(32768.0))) / 32767.5 :\n"
+            "                mix(h, h - 65536.0, greaterThanEqual(h, vec2(32768.0))) / 32767.0;\n"
+            "  return vec3(h, sqrt(max(1.0 - dot(h, h), 0.0)));\n"
             "}\n"
             /* bytes as two's complement over 127 (bump offsets) */
             "vec2 sgn8(vec2 c) {\n"
             "  vec2 v = floor(c * 255.0 + 0.5);\n"
             "  return mix(v, v - 256.0, greaterThanEqual(v, vec2(128.0))) / 127.0;\n"
+            "}\n"
+            /* a signed texture's components (s) as their bytes, unsigned */
+            "vec4 raws(vec4 c, bvec4 s) {\n"
+            "  return mix(c, mix(c * 127.0, c * 127.0 + 256.0, lessThan(c, vec4(0.0))) / 255.0, s);\n"
             "}\n"
             "void main() {\n"
             "  vec4 v0 = vDiffuse, v1 = vSpecular;\n"
@@ -433,6 +457,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
         k->debug == 17 ? "  vec4 shdbg = vec4(0.0, 0.0, 0.0, 1.0);\n" : "");
     for (unsigned s = 0; s < 4; s++) {
         unsigned m = (k->tex_modes >> (5 * s)) & 0x1F;
+        char raw[64];
         /* dot-product stages: the texture coordinates dotted with the
          * stage's input texture (PSInputTexture) through PSDotMapping */
         unsigned in = s == 3 ? (k->input_tex >> 20) & 3 : s == 2 ? (k->input_tex >> 16) & 1 : 0;
@@ -441,12 +466,12 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                                                          m <= HLE_PST_DOT_STR_CUBE) ||
                              m == HLE_PST_DOT_RFLCT_SPEC_CONST);
         if (dotmode) {
-            put(&b, "  dot%u = dot(vTex%u.xyz, dmap(%uu, t%u));\n", s, s, dm, in);
+            put(&b, "  dot%u = dot(vTex%u.xyz, dmap(%uu, %s));\n", s, s, dm, raw_in(k, in, raw));
         }
         if (s == 2 && m == HLE_PST_DOT_RFLCT_DIFF) {
             /* the diffuse lookup needs stage 3's dot, computed here first */
             unsigned in3 = (k->input_tex >> 20) & 3, dm3 = (k->dot_map >> 8) & 7;
-            put(&b, "  dot3 = dot(vTex3.xyz, dmap(%uu, t%u));\n", dm3, in3);
+            put(&b, "  dot3 = dot(vTex3.xyz, dmap(%uu, %s));\n", dm3, raw_in(k, in3, raw));
         }
         if ((k->fbfetch >> s) & 1) {
             /* the target drawn into: this pixel as the earlier draws left it
@@ -504,8 +529,17 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                 { "", "" }, { "pc.bump.x", "pc.bump.y" }, { "pc.bump.z", "pc.bump.w" },
                 { "pc.bump3.x", "pc.bump3.y" } };
             put(&b, "  vec4 t%u;\n"
-                    "  { vec2 d = mat2(unpackHalf2x16(%s), unpackHalf2x16(%s)) * "
-                    "sgn8(t%u.bg);\n", s, mat[s][0], mat[s][1], in);
+                    "  { vec2 d = mat2(unpackHalf2x16(%s), unpackHalf2x16(%s)) * ",
+                s, mat[s][0], mat[s][1]);
+            /* the components a sign applies to come signed, filtered through 0 */
+            const unsigned sg = k->signs >> 4 * in & 15;
+            if ((sg & 12) == 12) {
+                put(&b, "t%u.bg;\n", in);
+            } else if (sg & 12) {
+                put(&b, sg & 8 ? "vec2(t%u.b, sgn8(t%u.bg).y);\n" : "vec2(sgn8(t%u.bg).x, t%u.g);\n", in, in);
+            } else {
+                put(&b, "sgn8(t%u.bg);\n", in);
+            }
             if ((k->vol >> s) & 1) {            /* a volume: r passes through (Conker's
                                                  * electricity, animated along r) */
                 put(&b, "    t%u = samp3(%uu, vec3(nvproj(vTex%u).xy + d, vTex%u.z));\n",
@@ -515,7 +549,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             }
             if (m == HLE_PST_BUMPENVMAP_LUM) {
                 put(&b, "    vec2 l = unpackHalf2x16(pc.bumpl[%u]);\n"
-                        "    t%u.rgb *= clamp(l.x * t%u.r + l.y, 0.0, 1.0);\n", s - 1, s, in);
+                        "    t%u.rgb *= clamp(l.x * %s.r + l.y, 0.0, 1.0);\n", s - 1, s, raw_in(k, in, raw));
             }
             put(&b, "  }\n");
             break;

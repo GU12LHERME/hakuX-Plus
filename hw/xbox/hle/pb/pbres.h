@@ -15,7 +15,9 @@ uint32_t hle_draw_arena_alloc16(uint32_t len, uint8_t **ptr);
 /* The texels of header words h5 (P8: palette pal, npal entries) defined as
  * object id's image (HLE_OP_TEX); id, or 0 if they can't be. *bytes: the
  * span of guest memory they came from. */
-uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const uint32_t *pal, uint32_t npal,
+/* signs: D3DTSS_COLORSIGN's bits, alpha the lowest, then red, green, blue */
+uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], unsigned signs,
+                             const uint32_t *pal, uint32_t npal,
                              uint32_t *bytes);
 /* The span of guest memory header words h5's texels take (0: not a texture) */
 uint32_t hle_draw_tex_bytes(const uint32_t h5[5]);

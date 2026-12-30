@@ -263,18 +263,173 @@ static bool tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
     return true;
 }
 
+/* hakuX Plus: the components of format fmt a sign applies to (SET_TEXTURE_FILTER's
+ * order: alpha the lowest, red, green, blue), 0 for a format without signs here */
+static unsigned sign_comps(uint32_t fmt)
+{
+    switch (fmt) {
+    case HLE_XFMT_A8R8G8B8: case HLE_XFMT_LIN_A8R8G8B8: case HLE_XFMT_A8B8G8R8: case HLE_XFMT_LIN_A8B8G8R8:
+    case HLE_XFMT_B8G8R8A8: case HLE_XFMT_LIN_B8G8R8A8: case HLE_XFMT_R8G8B8A8: case HLE_XFMT_LIN_R8G8B8A8:
+    case HLE_XFMT_A1R5G5B5: case HLE_XFMT_LIN_A1R5G5B5: case HLE_XFMT_A4R4G4B4: case HLE_XFMT_LIN_A4R4G4B4:
+    case HLE_XFMT_G8B8: case HLE_XFMT_LIN_G8B8: case HLE_XFMT_R8B8: case HLE_XFMT_LIN_R8B8:
+    case HLE_XFMT_A8L8: case HLE_XFMT_LIN_A8L8: case HLE_XFMT_AL8: case HLE_XFMT_LIN_AL8:
+        return 15;
+    case HLE_XFMT_X8R8G8B8: case HLE_XFMT_LIN_X8R8G8B8: case HLE_XFMT_X1R5G5B5: case HLE_XFMT_LIN_X1R5G5B5:
+    case HLE_XFMT_R5G6B5: case HLE_XFMT_LIN_R5G6B5: case HLE_XFMT_R6G5B5: case HLE_XFMT_LIN_R6G5B5:
+    case HLE_XFMT_L8: case HLE_XFMT_LIN_L8:
+        return 14;
+    case HLE_XFMT_L16: case HLE_XFMT_LIN_L16:
+        return 12;
+    case HLE_XFMT_V16U16: case HLE_XFMT_LIN_V16U16:
+        return 6;
+    default:
+        return 0;
+    }
+}
+
+/* v in -1 .. 1 as a half */
+static uint16_t to_half(float v)
+{
+    const uint16_t s = v < 0.0f ? 0x8000 : 0;
+    v = fabsf(v);
+    if (v < 6.103515625e-05f) {                 /* a denormal: steps of 2^-24 */
+        return s | (uint16_t)(v * 16777216.0f + 0.5f);
+    }
+    uint32_t b;
+    memcpy(&b, &v, 4);
+    return s | (uint16_t)(((b + 0x1000) >> 13) - (112 << 10));
+}
+
+/* n linear texels of fmt as four halves (R, G, B, A), the components signs
+ * names as two's complement (127, 32767: 1), so that the sampler filters them
+ * as the NV2A does, through 0 and not through the far end of the range */
+static void sign_expand(uint32_t fmt, unsigned signs, const uint8_t *s, size_t n, uint16_t *out)
+{
+    static uint16_t u8h[256], s8h[256];
+    if (!u8h[255]) {
+        for (int i = 255; i >= 0; i--) {
+            s8h[i] = to_half(MAX((i < 128 ? i : i - 256) / 127.0f, -1.0f));
+        }
+        for (int i = 0; i < 256; i++) {
+            u8h[i] = to_half(i / 255.0f);
+        }
+    }
+    const bool r = signs & 2, g = signs & 4, b = signs & 8, a = signs & 1;
+    const uint8_t bpp = hle_fmt_info(fmt)->bpp / 8;
+    for (size_t i = 0; i < n; i++, s += bpp, out += 4) {
+        if (fmt == HLE_XFMT_V16U16 || fmt == HLE_XFMT_LIN_V16U16) {
+            uint16_t v[2];
+            memcpy(v, s, 4);
+            for (unsigned c = 0; c < 2; c++) {
+                out[c] = to_half((c ? g : r) ? MAX((int16_t)v[c] / 32767.0f, -1.0f) : v[c] / 65535.0f);
+            }
+            out[2] = 0;
+            out[3] = 0x3C00;
+            continue;
+        }
+        uint8_t c[4] = { 255, 255, 255, 255 };          /* r, g, b, a */
+        uint16_t v = s[0];
+        if (bpp >= 2) {
+            v |= (uint16_t)(s[1] << 8);
+        }
+#define X5(x) ((uint8_t)((x) << 3 | (x) >> 2))
+#define X6(x) ((uint8_t)((x) << 2 | (x) >> 4))
+#define X4(x) ((uint8_t)((x) * 17))
+        switch (fmt) {
+        case HLE_XFMT_A8R8G8B8: case HLE_XFMT_LIN_A8R8G8B8:
+            c[3] = s[3];
+            /* fall through */
+        case HLE_XFMT_X8R8G8B8: case HLE_XFMT_LIN_X8R8G8B8:
+            c[0] = s[2]; c[1] = s[1]; c[2] = s[0];
+            break;
+        case HLE_XFMT_A8B8G8R8: case HLE_XFMT_LIN_A8B8G8R8:
+            memcpy(c, s, 4);
+            break;
+        case HLE_XFMT_B8G8R8A8: case HLE_XFMT_LIN_B8G8R8A8:
+            c[0] = s[1]; c[1] = s[2]; c[2] = s[3]; c[3] = s[0];
+            break;
+        case HLE_XFMT_R8G8B8A8: case HLE_XFMT_LIN_R8G8B8A8:
+            c[0] = s[3]; c[1] = s[2]; c[2] = s[1]; c[3] = s[0];
+            break;
+        case HLE_XFMT_A1R5G5B5: case HLE_XFMT_LIN_A1R5G5B5:
+            c[3] = v >> 15 ? 255 : 0;
+            /* fall through */
+        case HLE_XFMT_X1R5G5B5: case HLE_XFMT_LIN_X1R5G5B5:
+            c[0] = X5(v >> 10 & 31); c[1] = X5(v >> 5 & 31); c[2] = X5(v & 31);
+            break;
+        case HLE_XFMT_R5G6B5: case HLE_XFMT_LIN_R5G6B5:
+            c[0] = X5(v >> 11); c[1] = X6(v >> 5 & 63); c[2] = X5(v & 31);
+            break;
+        case HLE_XFMT_R6G5B5: case HLE_XFMT_LIN_R6G5B5:
+            c[0] = X6(v >> 10); c[1] = X5(v >> 5 & 31); c[2] = X5(v & 31);
+            break;
+        case HLE_XFMT_A4R4G4B4: case HLE_XFMT_LIN_A4R4G4B4:
+            c[0] = X4(v >> 8 & 15); c[1] = X4(v >> 4 & 15); c[2] = X4(v & 15); c[3] = X4(v >> 12);
+            break;
+        case HLE_XFMT_G8B8: case HLE_XFMT_LIN_G8B8:
+            c[0] = c[2] = s[0]; c[1] = c[3] = s[1];
+            break;
+        case HLE_XFMT_R8B8: case HLE_XFMT_LIN_R8B8:
+            c[0] = c[3] = s[1]; c[1] = c[2] = s[0];
+            break;
+        case HLE_XFMT_A8L8: case HLE_XFMT_LIN_A8L8:
+            c[0] = c[1] = c[2] = s[0]; c[3] = s[1];
+            break;
+        case HLE_XFMT_AL8: case HLE_XFMT_LIN_AL8:
+            c[3] = s[0];
+            /* fall through */
+        case HLE_XFMT_L8: case HLE_XFMT_LIN_L8:
+            c[0] = c[1] = c[2] = s[0];
+            break;
+        default:                                        /* L16 */
+            c[1] = s[1]; c[2] = s[0];
+            break;
+        }
+#undef X4
+#undef X5
+#undef X6
+        out[0] = (r ? s8h : u8h)[c[0]];
+        out[1] = (g ? s8h : u8h)[c[1]];
+        out[2] = (b ? s8h : u8h)[c[2]];
+        out[3] = (a ? s8h : u8h)[c[3]];
+    }
+}
+
+/* n linear depth texels of fmt as floats over their range (xdk.h HLE_XFMT_X_*,
+ * the back end's images: a float buffer's depth is its value over the range) */
+static void depth_expand(uint32_t fmt, const uint8_t *s, size_t n, float *out)
+{
+    const bool wide = hle_fmt_info(fmt)->bpp == 32, flt = fmt & 1;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t v = 0;
+        float f;
+        if (wide) {
+            memcpy(&v, s + 4 * i, 4);
+            v >>= 8;
+            const uint32_t b = v << 7;
+            memcpy(&f, &b, 4);
+            out[i] = flt ? f / 1.0e30f : v / 16777215.0f;
+        } else {
+            memcpy(&v, s + 2 * i, 2);
+            const uint32_t b = v ? (v << 11) + 0x3C000000u : 0;
+            memcpy(&f, &b, 4);
+            out[i] = flt ? f / 511.9375f : v / 65535.0f;
+        }
+    }
+}
+
 /* The texels of texture d (header words h5; P8: palette pal, npal entries)
  * unswizzled or converted into the arena as object id's image (HLE_OP_TEX);
  * false if they can't be (format, memory, arena). */
 static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
-                       const HleResInfo *rip, const uint32_t *pal, uint32_t npal)
+                       const HleResInfo *rip, unsigned signs, const uint32_t *pal, uint32_t npal)
 {
     const HleResDesc d = *dp;
     const HleResInfo ri = *rip;
     const HleFmtInfo *fi = hle_fmt_info(d.fmt);
     bool p8 = d.fmt == HLE_XFMT_P8;
-    if (!fi || (fi->flags & (HLE_FI_YUV | HLE_FI_DEPTH)) || (p8 && !npal)) {
-        /* YUV / depth textures, P8 without a palette */
+    if (!fi || (fi->flags & HLE_FI_YUV) || (p8 && !npal)) {
+        /* YUV textures, P8 without a palette */
         static uint32_t s_seen[8];
         for (unsigned i = 0; i < 8; i++) {
             if (s_seen[i] == d.fmt + 1) {
@@ -323,6 +478,15 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
     } else if (x655) {
         oxfmt = lin ? HLE_XFMT_LIN_A8R8G8B8 : HLE_XFMT_A8R8G8B8;
     }
+    /* its raw texels first, then as sign_expand or depth_expand make them */
+    const bool depthf = fi->flags & HLE_FI_DEPTH, signedf = !depthf && (signs & sign_comps(d.fmt));
+    if (depthf || signedf) {
+        oxfmt = (signedf ? HLE_XFMT_X_SIGNED : fi->bpp == 32 ? (d.fmt & 1 ? HLE_XFMT_X_F24 : HLE_XFMT_X_D24)
+                                                             : (d.fmt & 1 ? HLE_XFMT_X_F16 : HLE_XFMT_X_D16)) |
+                (lin ? HLE_XFMT_X_LIN : 0);
+        rot = 0;
+        x4444 = false;
+    }
     const HleFmtInfo *ofi = hle_fmt_info(oxfmt);
     uint32_t faces = d.kind == HLE_RK_CUBE ? 6 : 1, levels = MAX(ri.levels, 1u), total = 0;
     uint32_t depth = vol ? MAX(d.d, 1u) : 1;
@@ -353,8 +517,8 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
             uint8_t *out = dst + pos;
             uint32_t orow = row;
             g_autofree uint8_t *t16 = NULL;
-            if (x4444 || x655) {
-                orow = w * 2;
+            if (x4444 || x655 || depthf || signedf) {
+                orow = w * (fi->bpp / 8);
                 out = t16 = g_malloc((size_t)orow * h * dd);
             }
             if (dxtd && !vol) {
@@ -391,7 +555,11 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                 v = (uint16_t)(v >> rot | v << (16 - rot));
                 memcpy(out + 2 * i, &v, 2);
             }
-            if (x655) {
+            if (signedf) {
+                sign_expand(d.fmt, signs & sign_comps(d.fmt), t16, (size_t)w * h * dd, (uint16_t *)(dst + pos));
+            } else if (depthf) {
+                depth_expand(d.fmt, t16, (size_t)w * h * dd, (float *)(dst + pos));
+            } else if (x655) {
                 for (size_t i = 0, c = (size_t)w * h * dd; i < c; i++) {
                     const uint32_t v = ((const uint16_t *)t16)[i], r = v >> 10, g = (v >> 5) & 31, b = v & 31;
                     ((uint32_t *)(dst + pos))[i] = 0xFF000000u | (r << 2 | r >> 4) << 16 |
@@ -448,8 +616,8 @@ uint32_t hle_draw_tex_bytes(const uint32_t h5[5])
     return hle_res_from_header(h5[0], h5[3], h5[4], &d) && hle_res_info(&d, &ri) ? ri.bytes : 0;
 }
 
-uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const uint32_t *pal, uint32_t npal,
-                             uint32_t *bytes)
+uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], unsigned signs,
+                             const uint32_t *pal, uint32_t npal, uint32_t *bytes)
 {
     HleResDesc d;
     HleResInfo ri;
@@ -460,7 +628,7 @@ uint32_t hle_draw_tex_define(uint32_t id, const uint32_t h5[5], const uint32_t *
     if (d.fmt == HLE_XFMT_YUY2 || d.fmt == HLE_XFMT_UYVY) {
         return yuv_define(id, h5, &d) ? id : 0;        /* movies: converted to A8R8G8B8 */
     }
-    return tex_define(id, h5, &d, &ri, pal, npal) ? id : 0;
+    return tex_define(id, h5, &d, &ri, signs, pal, npal) ? id : 0;
 }
 
 /* The overlay is not a texture object: the video decoder rewrites it every

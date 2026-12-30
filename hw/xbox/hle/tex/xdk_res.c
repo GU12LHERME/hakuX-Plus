@@ -24,6 +24,10 @@ static const HleFmtInfo k_fmt[] = {
     { 0x39, 16, HLE_FI_SWZ }, { 0x3A, 32, HLE_FI_SWZ }, { 0x3B, 32, HLE_FI_SWZ },
     { 0x3C, 32, HLE_FI_SWZ }, { 0x3D, 16, HLE_FI_LIN }, { 0x3E, 16, HLE_FI_LIN },
     { 0x3F, 32, HLE_FI_LIN }, { 0x40, 32, HLE_FI_LIN }, { 0x41, 32, HLE_FI_LIN },
+    { 0xE0, 32, HLE_FI_SWZ }, { 0xE1, 32, HLE_FI_SWZ }, { 0xE2, 32, HLE_FI_SWZ },
+    { 0xE3, 32, HLE_FI_SWZ }, { 0xE4, 64, HLE_FI_SWZ },
+    { 0xE8, 32, HLE_FI_LIN }, { 0xE9, 32, HLE_FI_LIN }, { 0xEA, 32, HLE_FI_LIN },
+    { 0xEB, 32, HLE_FI_LIN }, { 0xEC, 64, HLE_FI_LIN },
 };
 
 const HleFmtInfo *hle_fmt_info(uint32_t code)

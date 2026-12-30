@@ -68,6 +68,7 @@
 #define NV097_SET_TEXTURE_OFFSET          0x1B00u   /* stage s at + 64 s */
 #define NV097_SET_TEXTURE_FORMAT          0x1B04u   /* a D3D header's Format */
 #define NV097_SET_TEXTURE_CONTROL0        0x1B0Cu   /* bit 30: enable */
+#define NV097_SET_TEXTURE_FILTER          0x1B14u   /* signed components 31:28 */
 #define NV097_SET_TEXTURE_CONTROL1        0x1B10u   /* linear pitch 31:16 */
 #define NV097_SET_TEXTURE_IMAGE_RECT      0x1B1Cu   /* linear width 31:16, height 15:0 */
 #define NV097_SET_TEXTURE_PALETTE         0x1B20u   /* offset 31:6 | length 3:2 (256 >> n) */
@@ -2982,7 +2983,10 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         return best->id;
     }
     uint32_t pal_reg = code == HLE_XFMT_P8 ? R(NV097_SET_TEXTURE_PALETTE + b) : 0;
-    uint32_t key[4] = { off, fmt, size, pal_reg };
+    /* signed components (D3DTSS_COLORSIGN): the texture converted so, another
+     * object than the same texels unsigned */
+    const unsigned signs = pal_reg || (fmt & 4) ? 0 : R(NV097_SET_TEXTURE_FILTER + b) >> 28;
+    uint32_t key[4] = { off, fmt, size, pal_reg ? pal_reg : signs };
     uint32_t h = hash32(key, sizeof(key)) % TEX_SLOTS;
     PbTex *t = &g_pd.tex[h];
     while (t->id && memcmp(t->key, key, sizeof(key))) {
@@ -3050,7 +3054,7 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         const uint32_t h5[5] = { HLE_COMMON_TYPE_TEXTURE | 1, off, 0, fmt, size };
         uint32_t bytes = 0;
         coh_pend_wait(pa, hle_draw_tex_bytes(h5));  /* a copy queued into its texels lands first */
-        t->ok = hle_draw_tex_define(t->id, h5, pal, npal, &bytes) != 0;
+        t->ok = hle_draw_tex_define(t->id, h5, signs, pal, npal, &bytes) != 0;
         t->pa = pa;
         t->bytes = bytes;
         t->pal_hash = pal_hash;

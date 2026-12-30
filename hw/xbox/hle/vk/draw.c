@@ -303,6 +303,12 @@ static bool tex_format(uint32_t x, TexFmt *o)
         o->fmt = VK_FORMAT_R16G16_UNORM;
         return fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     }
+    case HLE_XFMT_X_D24: case HLE_XFMT_X_D16: case HLE_XFMT_X_F16: case HLE_XFMT_X_F24:
+    case HLE_XFMT_X_D24 | HLE_XFMT_X_LIN: case HLE_XFMT_X_D16 | HLE_XFMT_X_LIN:
+    case HLE_XFMT_X_F16 | HLE_XFMT_X_LIN: case HLE_XFMT_X_F24 | HLE_XFMT_X_LIN:
+        o->fmt = VK_FORMAT_R32_SFLOAT; return true;
+    case HLE_XFMT_X_SIGNED: case HLE_XFMT_X_SIGNED | HLE_XFMT_X_LIN:
+        o->fmt = VK_FORMAT_R16G16B16A16_SFLOAT; return true;
     case HLE_XFMT_DXT1: o->fmt = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT3: o->fmt = VK_FORMAT_BC2_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT5: o->fmt = VK_FORMAT_BC3_UNORM_BLOCK; return true;
@@ -1210,18 +1216,23 @@ static HleVkSurf *tex_surface(uint32_t id, uint32_t rt_id)
     return s;
 }
 
-/* Shadow-buffer depth range of the stage's texture (HlePshKey.shadow_fmt):
- * 0 not a depth surface. */
+/* Shadow-buffer depth range of the stage's texture (HlePshKey.shadow_fmt, 4:
+ * F24, 0 there): 0 not a depth surface. */
 static unsigned shadow_fmt(uint32_t id)
 {
-    HleVkSurf *s = id && !tex_find(id) ? hle_surf_get(id) : NULL;
+    const HleVkTex *t = id ? tex_find(id) : NULL;
+    if (t) {                            /* the title's own depth texels (pb/pbres.c) */
+        const uint32_t x = t->xfmt & ~(uint32_t)HLE_XFMT_X_LIN;
+        return x >= HLE_XFMT_X_D24 && x <= HLE_XFMT_X_F24 ? x - HLE_XFMT_X_D24 + 1 : 0;
+    }
+    HleVkSurf *s = id ? hle_surf_get(id) : NULL;
     if (!s || !s->img || (s->aspect & VK_IMAGE_ASPECT_COLOR_BIT)) {
         return 0;
     }
     switch (s->d.xfmt) {
     case HLE_XFMT_D16: case HLE_XFMT_LIN_D16:   return 2;
-    case HLE_XFMT_F24S8: case HLE_XFMT_LIN_F24S8:
     case HLE_XFMT_F16: case HLE_XFMT_LIN_F16:   return 3;
+    case HLE_XFMT_F24S8: case HLE_XFMT_LIN_F24S8: return 4;
     default:                                    return 1;
     }
 }
@@ -3600,6 +3611,11 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         for (unsigned st = 0; st < 4; st++) {
             k.pk.alpha_kill |= (c->tex[st] && s->tss[st][TSS_ALPHAKILL] != 0) << st;
             const uint32_t ckop = s->tss[st][TSS_COLORKEYOP] & 3;
+            const uint32_t sign = c->tex[st] ? s->tss[st][TSS_COLORSIGN] >> 28 : 0;
+            const HleVkTex *st_tex = sign ? tex_find(c->tex[st]) : NULL;
+            if (st_tex && (st_tex->xfmt & ~(uint32_t)HLE_XFMT_X_LIN) == HLE_XFMT_X_SIGNED) {
+                k.pk.signs |= sign << 4 * st;
+            }
             const HleVkTex *kt = c->tex[st] && ckop ? tex_find(c->tex[st]) : NULL;
             if (kt) {
                 k.pk.ckey_op |= (uint8_t)(ckop << 2 * st);
@@ -3612,7 +3628,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             unsigned sf = shadow_fmt(c->tex[st]);
             if (sf) {
                 k.pk.shadow |= 1u << st;
-                k.pk.shadow_fmt |= sf << (2 * st);
+                k.pk.shadow_fmt |= (sf & 3) << (2 * st);
             }
         }
         for (unsigned st = 0; st < 4; st++) {
