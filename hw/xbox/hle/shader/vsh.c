@@ -204,7 +204,7 @@ static void head(Buf *bp, const HleVshKey *k)
     const char *interp = k->flat ? "flat " : "";
     put(&b, "#version 450\n%s", hle_push_glsl());
     put(&b, "layout(set = 1, binding = 0, std140) uniform VshConst { vec4 c[192]; "
-            "vec4 vcur[16]; };\n"
+            "vec4 vcur[16]; vec4 carry; };\n"
             "invariant gl_Position;\n");
     for (unsigned i = 0; i < 16; i++) {
         if (k->in_mask & (1u << i)) {
@@ -324,14 +324,15 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
             "  vBack0 = clamp(oB0, 0.0, 1.0);\n"
             "  vBack1 = %s;\n"
             "  vTex0 = oT0; vTex1 = oT1; vTex2 = oT2; vTex3 = oT3;\n", d1, b1);
-    /* A program that leaves oFog alone is not fogged: Halo draws its Bink
-     * movies with fog enabled through a program writing no oFog, and they
-     * show on the console. Unfogged is factor 1 under FOGTABLEMODE NONE
-     * (vertex fog), distance 0 under the table modes. */
+    /* A program that leaves oFog alone keeps the last draw's last vertex's
+     * (pb/pbdraw.c fog_need: Blade II), 0 till one wrote it. That is
+     * unfogged under the table modes (factor 1 under FOGTABLEMODE NONE):
+     * Halo draws its Bink movies with fog enabled through a program writing
+     * no oFog, and they show on the console. */
     if (fogw) {
         put(&b, "  vFog = oFog.x;\n");
     } else {
-        put(&b, "  vFog = %s;\n", k->fog_table ? "0.0" : "1.0");
+        put(&b, "  vFog = %s;\n", k->fog_table ? "carry.x" : "1.0");
     }
     put(&b, "  gl_PointSize = max(oPts.x, 1.0) * float(max((pc.flags >> 16) & 255u, 1u));\n"
             /* screen space -> clip space (the NV2A rasterizer's subpixel

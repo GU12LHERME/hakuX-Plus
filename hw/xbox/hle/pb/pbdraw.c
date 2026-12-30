@@ -249,6 +249,28 @@ static struct {
     uint32_t dm[12];                    /* debug: the draw's first methods (method << 16 | value) */
     unsigned ndm;
     float cur[ATTRS][4];
+    /* The last draw's last vertex, whose attributes stay the current ones on
+     * the hardware: taken into cur when a draw without those arrays comes
+     * (carry_attrs). mask: the attributes not taken yet; an array's from
+     * guest memory, an inline array's from inl (kept in buf) */
+    struct {
+        uint32_t mask, index;
+        bool inlined;
+        uint32_t off[ATTRS], fmt[ATTRS];
+        uint32_t buf[ATTRS * 4];
+    } last;
+    /* A program that leaves the fog coordinate alone has the last vertex's
+     * of the draw before (hakuX Plus, as xemu's vsh carryover: Blade II).
+     * on: such a program was seen; have: the state of the last draw that
+     * wrote it, not run yet */
+    struct {
+        bool on, have;
+        float value;
+        uint32_t slots[HLE_VSH_MAX_SLOTS][4], n;
+        uint64_t hash;
+        uint32_t consts[HLE_VSH_CONSTANTS][4];
+        float cur[ATTRS][4];
+    } fogc;
     float *imm;
     uint32_t nimm;
     uint32_t *inl;
@@ -2112,6 +2134,185 @@ static void ff_consts(float (*c)[4])
     }
 }
 
+static uint32_t attr_bytes(uint32_t fmt);
+
+/* One attribute's value in memory, as a vertex's register gets it */
+static void attr_fetch(float x[4], uint32_t fmt, const uint8_t *p)
+{
+    const uint32_t type = fmt & 0xF, n = MIN((fmt >> 4) & 0xF, 4u);
+    x[0] = x[1] = x[2] = 0.0f;
+    x[3] = 1.0f;
+    for (uint32_t c = 0; c < (type == 6 ? 1 : n); c++) {
+        int16_t s;
+        switch (type) {
+        case 0: x[c < 3 ? 2 - c : 3] = p[c] / 255.0f; break;    /* D3DCOLOR: B, G, R, A */
+        case 4: x[c] = p[c] / 255.0f; break;
+        case 1: memcpy(&s, p + 2 * c, 2); x[c] = MAX(s / 32767.0f, -1.0f); break;
+        case 5: memcpy(&s, p + 2 * c, 2); x[c] = s; break;
+        case 2: memcpy(&x[c], p + 4 * c, 4); break;
+        case 6: {
+            int32_t v;
+            memcpy(&v, p, 4);
+            x[0] = MAX((v << 21 >> 21) / 1023.0f, -1.0f);
+            x[1] = MAX((v << 10 >> 21) / 1023.0f, -1.0f);
+            x[2] = MAX((v >> 22) / 511.0f, -1.0f);
+            break;
+        }
+        default: break;
+        }
+    }
+}
+
+/* Of the last draw's last vertex, the attributes in mask into cur. */
+static void carry_attrs(uint32_t mask)
+{
+    for (uint32_t m = g_pd.last.mask & mask; m; m &= m - 1) {
+        const unsigned a = (unsigned)__builtin_ctz(m);
+        const uint32_t fmt = g_pd.last.fmt[a], len = attr_bytes(fmt);
+        const uint8_t *p;
+        if (g_pd.last.inlined) {
+            p = (const uint8_t *)g_pd.last.buf + g_pd.last.off[a];
+        } else {
+            p = hle_pa_ptr((g_pd.last.off[a] & 0x7FFFFFFFu) + g_pd.last.index * (fmt >> 8), len);
+        }
+        float x[4];
+        if (p) {
+            attr_fetch(x, fmt, p);
+            if (memcmp(g_pd.cur[a], x, 16)) {
+                memcpy(g_pd.cur[a], x, 16);
+                g_pd.cgen++;
+            }
+        }
+    }
+    g_pd.last.mask &= ~mask;
+}
+
+/* After a draw: its last vertex, for carry_attrs. */
+static void last_vertex(void)
+{
+    if (g_pd.nimm || (!g_pd.nidx && !g_pd.ninl)) {
+        return;                         /* immediate: cur is it */
+    }
+    uint32_t mask = 0, vsize = 0;
+    const uint32_t *fmt = &g_pd.r[NV097_SET_VERTEX_DATA_ARRAY_FORMAT >> 2];
+    for (unsigned a = 0; a < ATTRS; a++) {
+        if ((fmt[a] >> 4) & 0xF) {
+            mask |= 1u << a;
+            if (g_pd.ninl) {
+                g_pd.last.off[a] = vsize;
+                vsize += (attr_bytes(fmt[a]) + 3) & ~3u;
+            }
+        }
+    }
+    if (g_pd.last.mask & ~mask) {
+        carry_attrs(~mask);             /* an earlier draw's, not these arrays' */
+    }
+    memcpy(g_pd.last.fmt, fmt, sizeof(g_pd.last.fmt));
+    if (g_pd.ninl) {
+        const uint32_t n = vsize ? g_pd.ninl * 4 / vsize : 0;
+        if (!n || vsize > sizeof(g_pd.last.buf)) {
+            return;
+        }
+        memcpy(g_pd.last.buf, (const uint8_t *)g_pd.inl + (n - 1) * vsize, vsize);
+    } else {
+        memcpy(g_pd.last.off, &g_pd.r[NV097_SET_VERTEX_DATA_ARRAY_OFFSET >> 2], sizeof(g_pd.last.off));
+        g_pd.last.index = g_pd.idx[g_pd.nidx - 1];
+    }
+    g_pd.last.inlined = g_pd.ninl != 0;
+    g_pd.last.mask = mask;
+}
+
+/* Does the program the next draw runs write the fog coordinate (output
+ * register 5)? Its slots and their count; false for the fixed function. */
+static bool fog_program(uint32_t *start, uint32_t *n, bool *writes)
+{
+    static uint32_t pgen, at = ~0u, len;
+    static bool wr;
+    *start = R(NV097_SET_TRANSFORM_PROGRAM_START);
+    if ((R(NV097_SET_TRANSFORM_EXECUTION_MODE) & 3) != 2 || *start >= HLE_VSH_MAX_SLOTS) {
+        return false;
+    }
+    if (at != *start || pgen != g_pd.pgen) {
+        at = *start;
+        pgen = g_pd.pgen;
+        wr = false;
+        for (len = 0; at + len < HLE_VSH_MAX_SLOTS;) {
+            const uint32_t w = g_pd.pmem[at + len++][3];
+            /* mask 15:12, to an output 11, which 10:3 */
+            wr |= (w & 0xF000) && (w & 0x800) && ((w >> 3) & 0xFF) == 5;
+            if (w & 1) {
+                break;
+            }
+        }
+    }
+    *n = len;
+    *writes = wr;
+    return true;
+}
+
+/* Before a draw whose program leaves the fog coordinate alone, fogged: the
+ * last one that wrote it is run on its last vertex. */
+static void fog_need(void)
+{
+    uint32_t start, n;
+    bool writes;
+    if (!R(0x02A4) || !fog_program(&start, &n, &writes) || writes) {
+        return;
+    }
+    if (!g_pd.fogc.on) {
+        g_pd.fogc.on = true;
+        hle_log("hakuX-hle-pb", "a program without a fog coordinate, fogged: the draw before's from here on");
+    }
+    if (!g_pd.fogc.have) {
+        return;
+    }
+    g_pd.fogc.have = false;
+    static Nv2aVshProgram prog;
+    static uint64_t hash;
+    static bool parsed, ok;
+    const uint64_t h = XXH3_64bits(g_pd.fogc.slots, 16 * g_pd.fogc.n);
+    if (!parsed || h != hash) {
+        if (ok) {
+            nv2a_vsh_program_destroy(&prog);
+        }
+        ok = nv2a_vsh_parse_program(&prog, g_pd.fogc.slots[0], g_pd.fogc.n) == NV2AVPR_SUCCESS;
+        parsed = true;
+        hash = h;
+    }
+    if (!ok) {
+        return;
+    }
+    static Nv2aVshCPUFullExecutionState xs;
+    Nv2aVshExecutionState st = nv2a_vsh_emu_initialize_full_execution_state(&xs);
+    memcpy(xs.input_regs, g_pd.fogc.cur, sizeof(xs.input_regs));
+    memcpy(xs.context_regs, g_pd.fogc.consts, sizeof(xs.context_regs));
+    memset(xs.output_regs, 0, sizeof(xs.output_regs));
+    xs.output_regs[5 * 4] = g_pd.fogc.value;
+    nv2a_vsh_emu_execute(&st, &prog);
+    const float v = xs.output_regs[5 * 4];
+    if (memcmp(&v, &g_pd.fogc.value, 4)) {
+        g_pd.fogc.value = v;
+        g_pd.cgen++;
+    }
+}
+
+/* After a draw whose program writes it (once a program was seen that
+ * doesn't): what fog_need runs. */
+static void fog_keep(void)
+{
+    uint32_t start, n;
+    bool writes;
+    if (!g_pd.fogc.on || !fog_program(&start, &n, &writes) || !writes) {
+        return;
+    }
+    carry_attrs(~0u);
+    memcpy(g_pd.fogc.cur, g_pd.cur, sizeof(g_pd.fogc.cur));
+    memcpy(g_pd.fogc.consts, g_pd.consts, sizeof(g_pd.fogc.consts));
+    memcpy(g_pd.fogc.slots, g_pd.pmem[start], 16 * n);
+    g_pd.fogc.n = n;
+    g_pd.fogc.have = true;
+}
+
 /* Bytes of one element of an NV2A vertex array format (type 3:0, size 7:4) */
 static uint32_t attr_bytes(uint32_t fmt)
 {
@@ -3230,6 +3431,15 @@ void hle_pbd_vis_counts(uint64_t *tests, uint64_t *kicks)
  * and the vertex shader; emitted. */
 static void emit(HleCmdDraw *d)
 {
+    if (g_pd.last.mask) {
+        uint32_t none = 0;
+        for (unsigned i = 0; i < ATTRS; i++) {
+            none |= (uint32_t)!(d->attr[i] & 0xF0) << i;
+        }
+        if (g_pd.last.mask & none) {
+            carry_attrs(none);
+        }
+    }
     const bool ff = (R(NV097_SET_TRANSFORM_EXECUTION_MODE) & 3) != 2;
     uint8_t *cb;
     uint32_t c_off;
@@ -3243,7 +3453,7 @@ static void emit(HleCmdDraw *d)
         c_off = g_pd.blk_off;
         g_pd.blk_reused++;
     } else {
-        c_off = arena(sizeof(g_pd.consts) + sizeof(g_pd.cur), &cb);
+        c_off = arena(sizeof(g_pd.consts) + sizeof(g_pd.cur) + 16, &cb);
         if (c_off == HLE_ARENA_FULL) {
             skip(SK_EMIT_ARENA);
             return;
@@ -3254,6 +3464,8 @@ static void emit(HleCmdDraw *d)
             memcpy(cb, g_pd.consts, sizeof(g_pd.consts));
         }
         memcpy(cb + sizeof(g_pd.consts), g_pd.cur, sizeof(g_pd.cur));
+        const float carry[4] = { g_pd.fogc.value, 0.0f, 0.0f, 1.0f };
+        memcpy(cb + sizeof(g_pd.consts) + sizeof(g_pd.cur), carry, sizeof(carry));
         g_pd.blk_ok = true;
         g_pd.blk_ff = ff;
         g_pd.blk_ffgen = g_pd.ffgen;
@@ -3723,6 +3935,7 @@ static void draw(void)
         return;
     }
     rt_first_land(false);
+    fog_need();
     if (g_pd.nimm) {
         draw_imm();
     } else if (g_pd.ninl) {
@@ -3730,6 +3943,8 @@ static void draw(void)
     } else {
         draw_arrays();
     }
+    last_vertex();
+    fog_keep();
 }
 
 /* An attribute's current value (immediate data); the position's last word
@@ -3738,6 +3953,10 @@ static void attr_set(unsigned a, const float x[4], bool emit_vertex)
 {
     memcpy(g_pd.cur[a], x, 16);
     g_pd.cgen++;
+    g_pd.last.mask &= ~(1u << a);
+    if (emit_vertex && g_pd.last.mask) {
+        carry_attrs(~0u);
+    }
     if (emit_vertex && g_pd.in_draw && g_pd.nimm < MAX_IMM) {
         memcpy(g_pd.imm + (size_t)g_pd.nimm * ATTRS * 4, g_pd.cur, sizeof(g_pd.cur));
         g_pd.nimm++;
@@ -5182,6 +5401,8 @@ bool hle_pbd_state_set(const HlePbdState *s, const float *imm, const uint32_t *i
     }
     g_pd.rt_dirty = true;                   /* the targets bound again from the methods */
     g_pd.cgen++;
+    g_pd.last.mask = 0;
+    g_pd.fogc.have = false;
     g_pd.ffgen++;
     g_pd.st_sent = false;
     hle_pbd_restored();

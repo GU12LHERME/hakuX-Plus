@@ -110,7 +110,7 @@ static void test_unwritten_fog(void)
     HT_CHECK(strstr(buf, "oFog.x =") == NULL);
     k.fog_table = 1;
     HT_CHECK(hle_vsh_glsl(&t[0][0], NSLOTS, &k, buf, sizeof(buf)) > 0);
-    HT_CHECK(strstr(buf, "vFog = 0.0;") != NULL);
+    HT_CHECK(strstr(buf, "vFog = carry.x;") != NULL);
 }
 
 /* a buffer too small fails instead of truncating */
