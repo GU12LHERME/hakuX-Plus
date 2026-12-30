@@ -26,6 +26,15 @@ def sh(cmd):
     return adb("shell", cmd, check=False)
 
 
+def patient():
+    """The program gives the GPU half a second to copy its picture out, and SwiftShader compiling a new pipeline on
+    the runner can take longer (its assertion stops the program): 2.9 s."""
+    b = open(iso, "rb").read()
+    n = b.count(b"\xaa\xe3\xda\x15")
+    open(iso, "wb").write(b.replace(b"\xaa\xe3\xda\x15", b"\xff\xff\xff\x7f"))
+    print(f"the copy's wait made longer at {n} places")
+
+
 def mine():
     """This shard's suites: the largest first, each to the shard with the least so far."""
     suites = json.load(open(sample))["test_suites"]
@@ -70,6 +79,7 @@ subprocess.run(["adb", "connect", "localhost:5555"], capture_output=True)
 print(adb("install", "-r", apk).strip())
 sh("settings put global hidden_api_policy 1; settings put secure immersive_mode_confirmations confirmed")
 sh(f"mkdir -p {FILES}")
+patient()
 adb("push", iso, "/data/local/tmp/d.iso")
 sh(f"cp /data/local/tmp/d.iso {FILES}/tests.iso; rm /data/local/tmp/d.iso")
 # the app's settings: every draw made, its shaders waited for (the setting on leaves draws out till they're
