@@ -79,7 +79,7 @@ object ModCatalog {
     val colon = line.indexOf(':')
     if (colon <= 0) return null
     val key = line.substring(0, colon).trim().lowercase(Locale.ROOT)
-    return if (key.all { it.isLetter() }) key to line.substring(colon + 1).trim() else null
+    return if (key.all { it.isLetter() || it == '-' }) key to line.substring(colon + 1).trim() else null
   }
 
   private fun parseMod(id: String, text: String): ModInfo {
@@ -102,7 +102,7 @@ object ModCatalog {
     return ModInfo(
       id = id,
       name = fields["name"]?.takeIf { it.isNotEmpty() } ?: id,
-      description = fields["description"].orEmpty(),
+      description = (fields["description-" + Locale.getDefault().language] ?: fields["description"]).orEmpty(),
       author = fields["author"].orEmpty(),
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,

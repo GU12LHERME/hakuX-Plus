@@ -1,5 +1,6 @@
 name: Widescreen (16:9)
 description: The 3D view in 16:9, wider at the sides (the HUD, menus and movies stay a little stretched).
+description-pt: O cenário em 16:9, com mais imagem nas laterais (o placar, os menus e os vídeos continuam um pouco esticados).
 author: hakuX Plus
 aspect: 16:9
 

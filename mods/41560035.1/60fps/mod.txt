@@ -1,5 +1,6 @@
 name: 60 fps
 description: The game at 60 frames a second instead of 30, at its normal speed.
+description-pt: O jogo a 60 quadros por segundo em vez de 30, na velocidade normal.
 author: Jao12345 (Xbox Magic Patches)
 
 [default.xbe]

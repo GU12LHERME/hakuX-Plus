@@ -184,7 +184,7 @@ fun ModsScreen(gameKey: String, title: String, disc: Uri?, onBack: () -> Unit) {
               headlineContent = { Text(kind) },
               supportingContent = {
                 Text(
-                  listOf(p.notes, listOf(stringResource(R.string.mods_by, p.author), p.region).filter { it.isNotEmpty() }.joinToString(" · "))
+                  listOf(p.notes.takeUnless { it.equals(kind, ignoreCase = true) }.orEmpty(), listOf(stringResource(R.string.mods_by, p.author), p.region).filter { it.isNotEmpty() }.joinToString(" · "))
                     .filter { it.isNotEmpty() }.joinToString("\n")
                 )
               },

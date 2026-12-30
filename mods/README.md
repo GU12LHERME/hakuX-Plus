@@ -40,6 +40,7 @@ author: someone
   mode; a 50 Hz one scales with it): a game paced by vblanks presents that
   many frames a second. A frame-locked game then runs that much faster
   unless the mod's patches halve its steps.
+- `description-pt: ...` is the description in that language (any language code).
 - `aspect: 16:9` shows the game in that shape while the mod is on (`4:3`,
   `16:9` or `stretch`), unless the game's own settings name one: a widescreen
   patch draws 16:9 into a 4:3 picture.

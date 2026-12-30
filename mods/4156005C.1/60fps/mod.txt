@@ -1,5 +1,6 @@
 name: 60 fps
 description: Lifts the 30 fps cap: up to 60 frames a second.
+description-pt: Até 60 quadros por segundo em vez de 30.
 author: icup321, Jao12345
 
 [default.xbe]

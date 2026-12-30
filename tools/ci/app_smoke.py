@@ -239,10 +239,11 @@ def main():
     if PKG in crash:
         fail("something crashed")
     print("the app works; now the core with a disc that is no game (what it says, not a test):")
+    sh("logcat -c")
     tap(wait("Outro disco"))
     time.sleep(12)
     show("the core")
-    print(sh("logcat -d | grep -iE 'hakux|dlopen|UnsatisfiedLink|Fatal signal' | tail -50", check=False))
+    print(sh("logcat -d | grep -E 'libhakuxcore|libSDL3|hakuX|hakux-|SDL  |dlopen|UnsatisfiedLink|Fatal signal|DEBUG  |AndroidRuntime: ' | grep -v uiautomator | cut -c1-300 | head -110", check=False))
 
 
 main()

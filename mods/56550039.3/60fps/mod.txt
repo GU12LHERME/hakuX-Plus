@@ -1,5 +1,6 @@
 name: 60 fps
 description: Up to 60 frames a second in play instead of 30, at the game's normal speed.
+description-pt: Até 60 quadros por segundo em vez de 30.
 author: hakuX Plus
 
 [default.xbe]

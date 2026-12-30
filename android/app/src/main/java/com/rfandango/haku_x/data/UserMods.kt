@@ -122,7 +122,7 @@ object UserMods {
     } ?: throw IOException("the disc can't be read")
     if (used == 0) throw why
     val name = about.name ?: patch.title ?: fileName
-    val description = about.description ?: patch.notes
+    val description = (about.description ?: patch.notes)?.takeUnless { it.trim().equals(name.trim(), ignoreCase = true) }
     val text = buildString {
       append("name: ").append(oneLine(name)).append('\n')
       if (!description.isNullOrBlank()) append("description: ").append(oneLine(description)).append('\n')
