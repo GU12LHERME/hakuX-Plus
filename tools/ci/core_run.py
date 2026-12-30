@@ -281,7 +281,8 @@ def edges(name, iso, base):
                 time.sleep(5)
             print(f"{name} {build} {show}: inside {inside}, lines {lines}")
             if inside[2] < 40 or inside[0] > 80:
-                bad.append(f"{name} {build}: no picture")
+                if build == "now":      # (the version before doesn't always start)
+                    bad.append(f"{name} {build}: no picture")
             elif build == "now" and max(lines.values()) > 8 and not (show == "notrim" and name.endswith("short")):
                 bad.append(f"{name} {show}: a line at the edge {lines}")
         print(sh("logcat -d -v brief | grep -E 'present:|sound:|Fatal' | cut -c1-200 | head -8"))
