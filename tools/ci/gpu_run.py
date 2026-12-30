@@ -77,6 +77,8 @@ def started(text):
 adb("root", check=False); time.sleep(2)
 subprocess.run(["adb", "connect", "localhost:5555"], capture_output=True)
 print(adb("install", "-r", apk).strip())
+for l in open("tools/ci/gpu_props").read().splitlines() if os.path.exists("tools/ci/gpu_props") else []:
+    sh("setprop " + l)                  # the renderer's debug properties
 sh("settings put global hidden_api_policy 1; settings put secure immersive_mode_confirmations confirmed")
 sh(f"mkdir -p {FILES}")
 patient()
