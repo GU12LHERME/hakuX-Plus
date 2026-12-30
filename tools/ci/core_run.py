@@ -249,13 +249,13 @@ def prefs(**ints):
 
 def edge_lines():
     """The picture's four edges on the screen (4:3 in its middle): how far each one's outermost line is from
-    the picture's own colour, 0 to 255."""
+    the picture's own colour, 0 to 255 (the nearest tenth of it: the app's on-screen buttons lie over parts)."""
     from PIL import Image
     im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("RGB")
     w, h = im.size
     x0, x1 = (w - h * 4 // 3) // 2, (w + h * 4 // 3) // 2 - 1
     inside = im.getpixel((w // 2, h // 2))
-    far = lambda ps: sorted(max(abs(a - b) for a, b in zip(p, inside)) for p in ps)[len(ps) // 2]
+    far = lambda ps: sorted(max(abs(a - b) for a, b in zip(p, inside)) for p in ps)[len(ps) // 10]
     ys, xs = range(h // 4, h * 3 // 4, 7), range(w // 3, w * 2 // 3, 7)
     return inside, {"left": far([im.getpixel((x0, y)) for y in ys]), "right": far([im.getpixel((x1, y)) for y in ys]),
                     "top": far([im.getpixel((x, 0)) for x in xs]), "bottom": far([im.getpixel((x, h - 1)) for x in xs])}
