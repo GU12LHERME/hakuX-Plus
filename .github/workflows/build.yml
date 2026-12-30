@@ -104,6 +104,13 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "../out/hakuX-Plus-$v.apk"
           ls -la ../out
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "../out/hakuX-Plus-$v.apk"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "../out/hakuX-Plus-$v.apk" | grep -E '^(package|minSdk|targetSdk|native-code|application-label(-pt)?):'
+          unzip -l "../out/hakuX-Plus-$v.apk" | grep -E 'lib/|classes|patch_catalog|mods/(41560035|56550039|4156005C)'
+          for f in lib/arm64-v8a/libhakuxcore.so lib/arm64-v8a/libSDL3.so assets/patch_catalog.tsv \
+              assets/mods/41560035.1/60fps/mod.txt assets/mods/41560035.1/widescreen/mod.txt \
+              assets/mods/56550039.3/60fps/mod.txt assets/mods/4156005C.1/60fps/mod.txt; do
+            unzip -l "../out/hakuX-Plus-$v.apk" "$f" > /dev/null || { echo "error: $f isn't in the APK"; exit 1; }
+          done
 
       - name: What went wrong
         if: failure()
@@ -118,9 +125,39 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
 
+  # The APK itself on an Android emulator (x86-64, which translates arm64 apps):
+  # setup, library, Mods & cheats, a published patch, an imported one. No game runs.
+  app:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: hakuX-Plus-apk
+          path: out
+      - name: Emulator
+        env:
+          IMAGE: system-images;android-34;google_apis;x86_64
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --licenses > /dev/null || true
+          "$sdk/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n plus -k "$IMAGE" -d pixel_5 > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd plus -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: The app
+        run: python3 tools/ci/app_smoke.py out/*.apk
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, app]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

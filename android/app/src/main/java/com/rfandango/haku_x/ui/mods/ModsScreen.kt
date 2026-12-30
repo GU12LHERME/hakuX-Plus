@@ -166,7 +166,15 @@ fun ModsScreen(gameKey: String, title: String, disc: Uri?, onBack: () -> Unit) {
       }
       if (disc != null) {
         val added = game.mods.map { it.id }.toSet()
-        val offered = listed.filter { it.modId !in added }
+        // a kind the app's own mods cover isn't offered again: two patches of one place undo each other
+        val covered = added.mapNotNull {
+          when (it) {
+            "60fps" -> PatchKind.FPS60
+            "widescreen" -> PatchKind.WIDE
+            else -> null
+          }
+        }
+        val offered = listed.filter { it.modId !in added && it.kind !in covered }
         if (offered.isNotEmpty()) {
           Section(stringResource(R.string.mods_section_online))
           Hint(stringResource(R.string.mods_online_desc))
