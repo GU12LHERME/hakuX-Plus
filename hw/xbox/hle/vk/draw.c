@@ -3599,8 +3599,19 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         memset(&k.ps, 0, sizeof(k.ps));
         pc.flags = 0;
         for (unsigned st = 0; st < HLE_FF_STAGES; st++) {
+            const uint32_t *t = s->tss[st];
+            uint32_t near[ARRAY_SIZE(s->tss[0])];
+            if (shadow_fmt(c->tex[st])) {
+                /* hakuX Plus: the compares gather the four depths themselves
+                 * (psh.c shadow_sample); a linear sampler is not for depth
+                 * formats or R32F everywhere (all zeros came of it) */
+                memcpy(near, t, sizeof(near));
+                near[TSS_MAGFILTER] = near[TSS_MINFILTER] = 1;
+                near[TSS_MIPFILTER] = 0;
+                t = near;
+            }
             pc.tex[st] = stage_slot(c, st, rt_id, &pc.flags) |
-                         sampler_index(s->tss[st], stage_lod_down(c, st, rt_id)) << 16;
+                         sampler_index(t, stage_lod_down(c, st, rt_id)) << 16;
             k.vs.texcoord[st] = s->tss[st][TSS_TEXCOORDINDEX] & 7;
         }
         k.vs.ntex = HLE_FF_STAGES;

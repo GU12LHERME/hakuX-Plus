@@ -295,13 +295,16 @@ def filters(name):
     seen, bad = {}, []
     for show in ("bilinear", "fsr sharp50", "sgsr", "fsr", "bilinear sharp100", "fsr sharp100", "bilinear"):
         sh(f"setprop debug.hakux.present '{show} notrim'; logcat -c")
-        time.sleep(5)
-        im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("L").crop((330, 60, 950, 400))
-        px, (w, h) = im.load(), im.size
-        steep = sorted((abs(px[x + 1, y] - px[x, y]) for y in range(0, h, 2) for x in range(w - 1)), reverse=True)
+        for _ in range(5):              # (the program clears its screen when it is full: a few lines later)
+            time.sleep(5)
+            im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("L").crop((330, 60, 950, 400))
+            px, (w, h) = im.load(), im.size
+            steep = sorted((abs(px[x + 1, y] - px[x, y]) for y in range(0, h, 2) for x in range(w - 1)), reverse=True)
+            off = ImageStat.Stat(ImageChops.difference(im, seen.get("bilinear", im))).mean[0]
+            edge = sum(steep[:2000]) / 2000
+            if off <= 12 and edge >= 5:
+                break
         seen[show] = im
-        off = ImageStat.Stat(ImageChops.difference(im, seen["bilinear"])).mean[0]
-        edge = sum(steep[:2000]) / 2000
         print(f"filter {show}: {off:.2f} from bilinear, edges {edge:.1f}; " +
               sh("logcat -d -v brief | grep -oE 'present: .* into .*' | tail -1").strip())
         if off > 12 or edge < 2:
