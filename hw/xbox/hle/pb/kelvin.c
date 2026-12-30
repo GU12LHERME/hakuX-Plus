@@ -238,9 +238,13 @@ void hle_kelvin_state(HleCmdState *st)
             memcpy(&rs[RS_FOGSTART], &st, 4);
             memcpy(&rs[RS_FOGEND], &en, 4);
         } else {
-            dens = -p1 * 2.0f *
-                   ((rs[RS_FOGTABLEMODE] & 3) == 2 ? sqrtf(logf(256.0f)) : logf(256.0f));
+            const float k = 2.0f * ((rs[RS_FOGTABLEMODE] & 3) == 2 ? sqrtf(logf(256.0f)) : logf(256.0f));
+            dens = -p1 * k;
             memcpy(&rs[RS_FOGDENSITY], &dens, 4);
+            /* the exponent is 16 (p0 - 1.5 + p1 d): D3D's p0 is 1.5, another
+             * goes in FOGSTART's place, scaled as the density */
+            st = -(p0 - 1.5f) * k;
+            memcpy(&rs[RS_FOGSTART], &st, 4);
         }
     }
     if (W(0x02A8)) {                    /* ABGR -> D3DCOLOR */
@@ -275,7 +279,9 @@ void hle_kelvin_state(HleCmdState *st)
         }
     }
     if (W(0x03B8)) {
-        st->spec = R(0x03B8) != 0;
+        /* LIGHT_CONTROL without ALPHA_FROM_MATERIAL_SPECULAR: the specular
+         * colours' alpha is 1, a program's too */
+        st->spec = !R(0x03B8) ? 0 : (R(0x0294) >> 17) & 1 ? 1 : 2;
     }
     for (unsigned s = 0; s < 4; s++) {
         st->ckey[s] = R(0x0AE0 + 4 * s);

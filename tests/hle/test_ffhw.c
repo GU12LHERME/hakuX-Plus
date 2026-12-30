@@ -77,8 +77,8 @@ static void test_lit_skinned(void)
     HT_CHECK(strstr(buf, "oT1.x = r.x / (2.0 * length(r + vec3(0.0, 0.0, 1.0))) + 0.5;"));
     HT_CHECK(strstr(buf, "oT2.z = reflect(normalize(tPos.xyz), tN).z;") != NULL);
     HT_CHECK(strstr(buf, "oT1 = XF(oT1, 40);") != NULL);
-    HT_CHECK(strstr(buf, "oFog = vec4(dot(c[69].xyz, tPos.xyz) + c[69].w);") != NULL);
-    HT_CHECK(strstr(buf, "vFog = oFog.x;") != NULL);
+    HT_CHECK(strstr(buf, "oFog = vec4(dot(c[69].xyz, fe) + c[69].w);") != NULL);
+    HT_CHECK(strstr(buf, "vFog = isinf(oFog.x) ? uintBitsToFloat(0x7FC00000u) : oFog.x;") != NULL);
 }
 
 static void test_not_a_key(void)

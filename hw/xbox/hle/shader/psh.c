@@ -413,13 +413,20 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     /* the table modes too: the NV2A's linear mode is the same hardware
      * (push-buffer mode decodes D3D's vertex fog as linear, p0 1 / p1 1), so
      * Otogi 2's NaN fog coordinates turned every surface the fog colour */
-    case 2:  put(&b, "  float fogf = exp(-%s * pc.fog.z);\n", fd); break;
-    case 3:  put(&b, "  float fd = %s * pc.fog.z;\n"
-                     "  float fogf = exp(-fd * fd);\n", fd); break;
+    case 2:                             /* (fog.x: a bias, 0 under D3D) */
+        put(&b, "  float fd = vFog * pc.fog.z + pc.fog.x;\n"
+                "  float fogf = exp(%s);\n", k->fog_abs ? "-abs(fd)" : "-fd");
+        break;
+    case 3:  put(&b, "  float fd = vFog * pc.fog.z + pc.fog.x;\n"
+                     "  float fogf = exp(-fd * fd);\n"); break;
     default: put(&b, "  float fogf = (pc.fog.y - %s) / (pc.fog.y - pc.fog.x);\n", fd); break;
     }
     if (k->fog >= 2) {
-        put(&b, "  fogf = isnan(fogf) ? 1.0 : clamp(fogf, 0.0, 1.0);\n");
+        /* a NaN or infinite distance: 1 under the linear and exp modes, 0,
+         * all fog, under the others (a console's pictures: Fog inf coord,
+         * Fog exceptional value) */
+        put(&b, "  fogf = isnan(fogf) ? %s : clamp(fogf, 0.0, 1.0);\n",
+            k->fog == 3 || (k->fog == 2 && k->fog_abs) ? "0.0" : "1.0");
     }
     put(&b, "  vec4 fogr = vec4(col(pc.fog_color).rgb, fogf);\n"
             "  float dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;\n%s",

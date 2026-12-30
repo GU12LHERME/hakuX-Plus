@@ -140,10 +140,11 @@ static void out_write(Buf *b, const Nv2aVshOutput *o, const char *val, bool *fog
         break;
     case NV2ART_OUTPUT:
         if (m[0] && (o->index & 15) == 5) {
-            /* oFog: the fog coordinate is x, which takes the most
-             * significant masked component (a ".w" write lands in x) */
+            /* oFog: the fog coordinate is x, which takes the first component
+             * of the mask (a ".w" write lands in x, a full one's x): a
+             * console's pictures (nxdk_pgraph_tests Fog coord vec4) */
             *fogw = true;
-            put(b, "    oFog.x = %s.%c;\n", val, m[strlen(m) - 1]);
+            put(b, "    oFog.x = %s.%c;\n", val, m[0]);
         } else if (m[0]) {
             put(b, "    %s.%s = %s.%s;\n", k_out[o->index & 15], m, val, m);
         }
@@ -317,8 +318,10 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
     Buf b = *bp;
     /* specular off (NV2A SPECULAR_ENABLE clear): the pixel stage sees
      * (0, 0, 0, 1) whatever the program wrote */
-    const char *d1 = k->spec_off ? "vec4(0.0, 0.0, 0.0, 1.0)" : "clamp(oD1, 0.0, 1.0)";
-    const char *b1 = k->spec_off ? "vec4(0.0, 0.0, 0.0, 1.0)" : "clamp(oB1, 0.0, 1.0)";
+    const char *d1 = k->spec_off == 1 ? "vec4(0.0, 0.0, 0.0, 1.0)" :
+                     k->spec_off ? "vec4(clamp(oD1.rgb, 0.0, 1.0), 1.0)" : "clamp(oD1, 0.0, 1.0)";
+    const char *b1 = k->spec_off == 1 ? "vec4(0.0, 0.0, 0.0, 1.0)" :
+                     k->spec_off ? "vec4(clamp(oB1.rgb, 0.0, 1.0), 1.0)" : "clamp(oB1, 0.0, 1.0)";
     put(&b, "  vDiffuse = clamp(oD0, 0.0, 1.0);\n"
             "  vSpecular = %s;\n"
             "  vBack0 = clamp(oB0, 0.0, 1.0);\n"
@@ -330,7 +333,8 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
      * Halo draws its Bink movies with fog enabled through a program writing
      * no oFog, and they show on the console. */
     if (fogw) {
-        put(&b, "  vFog = oFog.x;\n");
+        /* (an infinite distance: as a NaN one, psh.c's factor for it) */
+        put(&b, "  vFog = isinf(oFog.x) ? uintBitsToFloat(0x7FC00000u) : oFog.x;\n");
     } else {
         put(&b, "  vFog = %s;\n", k->fog_table ? "carry.x" : "1.0");
     }

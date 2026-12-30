@@ -240,6 +240,11 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
     texgen(&b, &k);
     lighting(&b, &k);
     if (!k.specular) {
+        /* the lights' specular part is in the diffuse colour all the same
+         * (a console's pictures: nxdk_pgraph_tests Lighting control NoSpec) */
+        if (k.lighting) {
+            put(&b, "    oD0.rgb += oD1.rgb;\n    oB0.rgb += oB1.rgb;\n");
+        }
         put(&b, "    oD1 = vec4(0.0, 0.0, 0.0, 1.0);\n    oB1 = vec4(0.0, 0.0, 0.0, 1.0);\n");
     } else {
         if (!k.separate_spec) {
@@ -258,13 +263,17 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
         }
     }
     if (k.fog) {
-        /* the fog coordinate by SET_FOG_GEN_MODE */
+        /* the fog coordinate by SET_FOG_GEN_MODE; the eye position's over
+         * its w (1 under D3D's matrices), the specular alpha as it is */
+        if (k.fog >= 2 && k.fog <= 4) {
+            put(&b, "    vec3 fe = tPos.xyz / tPos.w;\n");
+        }
         switch (k.fog - 1) {
-        case 0: put(&b, "    oFog = vec4(clamp(v4.a, 0.0, 1.0));\n"); break;
-        case 1: put(&b, "    oFog = vec4(length(tPos.xyz));\n"); break;
-        case 2: put(&b, "    oFog = vec4(dot(c[%u].xyz, tPos.xyz) + c[%u].w);\n",
+        case 0: put(&b, "    oFog = vec4(v4.a);\n"); break;
+        case 1: put(&b, "    oFog = vec4(length(fe));\n"); break;
+        case 2: put(&b, "    oFog = vec4(dot(c[%u].xyz, fe) + c[%u].w);\n",
                     HLE_FFHW_C_FOGPLANE, HLE_FFHW_C_FOGPLANE); break;
-        case 3: put(&b, "    oFog = vec4(abs(dot(c[%u].xyz, tPos.xyz) + c[%u].w));\n",
+        case 3: put(&b, "    oFog = vec4(abs(dot(c[%u].xyz, fe) + c[%u].w));\n",
                     HLE_FFHW_C_FOGPLANE, HLE_FFHW_C_FOGPLANE); break;
         default: put(&b, "    oFog = vec4(v5.x);\n"); break;
         }

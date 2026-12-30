@@ -3813,7 +3813,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         k.vk.int_mask = ints;
         k.vk.cmp_mask = cmps;
         k.vk.flat = s->rs[RS_SHADEMODE] == 0x1D00;
-        k.vk.spec_off = !s->spec;
+        k.vk.spec_off = s->spec == 1 ? 0 : s->spec ? 2 : 1;
         k.vk.fog_table = s->rs[RS_FOGENABLE] && (s->rs[RS_FOGTABLEMODE] & 3) != 0;
     }
     if (!s->psh) {
