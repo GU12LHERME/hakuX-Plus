@@ -4,9 +4,13 @@
  * Mixer (NAM) registers at +0x000, bus master (NABM) at +0x100.
  *
  * DirectSound waits for codec 0 to report ready and runs PCM out through a
- * buffer descriptor list. The sound itself comes from the APU, so PCM out
- * is consumed at the real-time rate (48 kHz, 16-bit stereo) and dropped:
- * the list advances, completions set status and interrupt as on hardware.
+ * buffer descriptor list. A game's sound comes from the APU (what PCM out
+ * plays is the APU's own output, in RAM), so PCM out is consumed at the
+ * real-time rate (48 kHz, 16-bit stereo) and dropped: the list advances,
+ * completions set status and interrupt as on hardware. hakuX Plus: a program
+ * that plays without the APU (nxdk's audio) is heard: the last of what was
+ * played is kept (g_pcm) for the APU's thread to take while it has no
+ * frames of its own (nc_aci_pcm_take).
  * Register behaviour follows the AC'97 model the Xbox titles run against
  * in xemu (QEMU's ac97 behind mcpx-aci); S/PDIF out does not advance there
  * and does not here.
@@ -111,6 +115,44 @@ typedef struct Aci {
 } Aci;
 
 static Aci g_aci;
+
+/* What PCM out played last, 16-bit stereo: a.lock's writer (pcm_thread), one
+ * reader (the APU's thread). */
+#define PCM_FRAMES 8192u
+static struct {
+    uint32_t s[PCM_FRAMES];
+    uint64_t head, tail;                    /* frames written, taken */
+} g_pcm;
+
+unsigned nc_aci_pcm_take(int16_t (*out)[2], unsigned frames)
+{
+    const uint64_t head = __atomic_load_n(&g_pcm.head, __ATOMIC_ACQUIRE);
+    uint64_t tail = g_pcm.tail;
+    if (head - tail > PCM_FRAMES / 2) {
+        tail = head - PCM_FRAMES / 8;       /* not read for a while: from near now on */
+    }
+    if (head - tail < frames) {
+        g_pcm.tail = tail;
+        return 0;
+    }
+    for (unsigned i = 0; i < frames; i++) {
+        memcpy(out[i], &g_pcm.s[(tail + i) % PCM_FRAMES], 4);
+    }
+    g_pcm.tail = tail + frames;
+    return frames;
+}
+
+static void pcm_keep(const Aci *a, uint32_t pa, uint32_t bytes)
+{
+    if ((uint64_t)pa + bytes > a->vm->ram_size) {
+        return;
+    }
+    uint64_t head = g_pcm.head;
+    for (uint32_t o = 0; o + 4 <= bytes; o += 4) {
+        memcpy(&g_pcm.s[head++ % PCM_FRAMES], a->vm->phys + pa + o, 4);
+    }
+    __atomic_store_n(&g_pcm.head, head, __ATOMIC_RELEASE);
+}
 static int g_trace; /* NC_TRACE_ACI: descriptor fetches, completions, interrupts (first 200) */
 
 #define TRACE(...)                                                                                                         do {                                                                                                                       if (g_trace > 0) {                                                                                                         g_trace--;                                                                                                             nc_log("hakuX-native-aci", __VA_ARGS__);                                                                           }                                                                                                                  } while (0)
@@ -404,6 +446,7 @@ static void transfer_po(Aci *a, uint32_t bytes)
             continue;
         }
         const uint32_t take = MIN(bytes, (uint32_t)c->picb << 1);
+        pcm_keep(a, c->bd_addr, take);
         c->bd_addr += take;
         c->picb -= (uint16_t)(take >> 1);
         bytes -= take;

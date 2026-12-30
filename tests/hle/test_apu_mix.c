@@ -28,6 +28,7 @@ void hle_host_mem_set_dirty(uint32_t pa, uint32_t len) { (void)pa; (void)len; }
 int apu_out_open(int cap, int samples, pthread_cond_t *wake) { (void)cap; (void)wake; return samples * 4; }
 void apu_out_push(const void *frame, int bytes) { (void)frame; (void)bytes; }
 int apu_out_queued(void) { return 0; }
+unsigned nc_aci_pcm_take(int16_t (*out)[2], unsigned frames) { (void)out; (void)frames; return 0; }
 void apu_out_stats(uint32_t *a, uint32_t *b) { *a = *b = 0; }
 
 /* ---- the console: the voice table, the pages' table, a second of a tone */

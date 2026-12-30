@@ -671,6 +671,21 @@ void mcpx_apu_post_load(MCPXAPUState *d)
     update_irq(d);
 }
 
+/* The APU not started by anything yet: what the program plays by itself
+ * through the codec's PCM out (native/dev/aci.c), an EP frame at a time
+ * (nxdk's programs). A game's DirectSound stops the APU's frames too, now
+ * and then: what PCM out goes round then is the APU's old output. */
+static bool g_ran;
+
+static void codec_sound(MCPXAPUState *d)
+{
+    static int16_t buf[256][2];
+    while (!g_ran && d->monitor.fifo_capacity_bytes > 0 && apu_out_queued() <= d->monitor.queued_bytes_low &&
+           nc_aci_pcm_take(buf, 256)) {
+        apu_out_push(buf, sizeof(buf));
+    }
+}
+
 static void *mcpx_apu_frame_thread(void *arg)
 {
     MCPXAPUState *d = arg;
@@ -717,6 +732,7 @@ static void *mcpx_apu_frame_thread(void *arg)
         }
 
         if (frames_stopped(d)) {
+            codec_sound(d);
             nc_pause_idle(true);                /* stopped until the guest acts */
             /* timed: the guest's register writes signal without d->lock (its
              * thread never takes it), so one can come between the check and
@@ -739,6 +755,7 @@ static void *mcpx_apu_frame_thread(void *arg)
             continue;
         }
         off_since_us = 0;
+        g_ran = true;
         throttle(d);
         if (nc_paused()) {
             continue;                           /* the throttle let go for the pause: no frame */

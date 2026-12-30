@@ -45,6 +45,8 @@ void nc_dev_apu_spin_wait(const uint32_t *word);
 void nc_dev_apu_time_held(uint64_t ns);
 /* aci.c: the AC'97 audio codec interface (0xFEC00000, IRQ 6). */
 void nc_dev_aci_init(struct NcVm *vm);
+/* PCM out's sound (hakuX Plus): frames of what it played last, all or none (the count taken). */
+unsigned nc_aci_pcm_take(int16_t (*out)[2], unsigned frames);
 /* nvnet.c: the Ethernet controller (0xFEF00000, IRQ 4) and its link state for
  * PhyGetLinkState (XNET_ETHERNET_LINK_*; 0: no link). */
 void nc_dev_nvnet_init(struct NcVm *vm);
