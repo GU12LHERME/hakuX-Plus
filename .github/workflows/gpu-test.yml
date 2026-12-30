@@ -59,7 +59,7 @@ jobs:
           echo "::error::Android didn't start"; docker logs android | tail -40; exit 1
       - name: The tests
         run: |
-          export ONLY=$(cat tools/ci/gpu_only 2> /dev/null || true)
+          export ONLY=$(cat tools/ci/gpu_only 2> /dev/null || true) SCALE=$(cat tools/ci/gpu_scale 2> /dev/null || true)
           python3 tools/ci/gpu_run.py out/*.apk tests.iso sample.json golden ${{ matrix.shard }} 8 pictures
       - if: always()
         uses: actions/upload-artifact@v5
