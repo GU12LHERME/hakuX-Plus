@@ -105,7 +105,7 @@ def fail(why):
     print("error:", why)
     show("on the screen")
     print(sh("logcat -d -b crash | tail -60", check=False))
-    print(sh("logcat -d | grep -iE 'hakux|AndroidRuntime' | tail -60", check=False))
+    print(sh("logcat -d | grep -iE 'hakux' | tail -40", check=False))
     raise SystemExit(1)
 
 
@@ -136,10 +136,8 @@ def in_storage(*path):
     if find(re.escape(path[0])) is None:
         tap("Show roots")
         show("the picker's roots")
-        for n in nodes():
-            if re.fullmatch(r"(Android SDK built for.*|sdk_gphone.*|Internal storage)", said(n)):
-                tap(n)
-                break
+        # the drawer's own is the last: the path behind it names the phone too
+        tap([n for n in nodes() if re.fullmatch(r"(Android SDK built for.*|sdk_gphone.*|Internal storage)", said(n))][-1])
     for p in path:
         tap(wait(re.escape(p), scroll=False))
 
