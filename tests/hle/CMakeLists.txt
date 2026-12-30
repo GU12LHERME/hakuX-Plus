@@ -9,8 +9,13 @@ set(NC_DEPS "D:/tools/native-deps" CACHE PATH "native core third-party sources")
 add_compile_definitions(HLE_HOST_TEST=1)
 include_directories(${REPO_ROOT} ${NC_DEPS}/root ${CMAKE_CURRENT_SOURCE_DIR})
 if(NOT MSVC)
-  add_compile_options(-Wall -Wextra -Werror -Wno-unused-parameter
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter
                       -Wno-unused-function)
+  # off for compilers whose warnings nobody here has cleaned up (CI's)
+  option(HLE_WERROR "Warnings are errors" ON)
+  if(HLE_WERROR)
+    add_compile_options(-Werror)
+  endif()
 endif()
 
 enable_testing()
