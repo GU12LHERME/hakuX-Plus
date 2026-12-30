@@ -1,5 +1,29 @@
 # hakuX Plus
 
+## 1.3.0-plus.3
+
+### Som
+- **Volume errado corrigido**: um som 3D abafado (atrás de uma parede, por exemplo) saía no volume do eco da sala, até 27 dB alto demais no teste, e pulava quando o eco mudava. Agora sai no volume que o jogo pediu
+- **Esquerda e direita**: um som de um lado só saía igual nos dois
+- **Som 5.1**: o grave não sai mais no volume das vozes, só no ouvido direito
+- **Filtro de som 3D**: os números negativos das tabelas dos jogos eram lidos no formato errado, o que punha ruído em cada direção. Os sons 3D também ficaram cerca de 3,5 dB mais altos, no nível dos outros
+- Cenas muito altas não estalam mais no limite, e uma mudança de volume é gradual
+- **Mistura do som** (em Configurações, Som, ou por jogo): automática, completa com os efeitos do console (experimental) ou a antiga
+
+### Imagem
+- **Linhas nas bordas**: em resoluções acima da original, uma linha da imagem anterior podia sobrar à esquerda e no topo (filmes do Ultimate Spider-Man)
+- **Esconder as linhas nas bordas da imagem** (ligado de início): tira meio por cento de cada lado, onde alguns jogos deixam cores soltas que a TV escondia (menus do The Simpsons: Hit & Run)
+
+### Desempenho
+- Instruções que falam com os chips do console não param mais o processador a cada vez
+- O processador emulado encontra o código já traduzido com menos trabalho
+- **Manter a CPU rápida para o jogo** (Android 13 ou mais novo): o app avisa o Android do que o jogo precisa em cada quadro
+- Modo de jogo do Android
+
+### Emulador
+- Corrigida uma falha rara ao abrir um jogo (3 em 60 no teste; nenhuma em 60 depois), que também existe no original
+- Programas caseiros 3D feitos com o nxdk agora desenham
+
 ## 1.3.0-plus.2
 
 ### App

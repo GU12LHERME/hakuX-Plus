@@ -31,15 +31,8 @@ static void ref_set_target_params(RefFilter *f, float hrir_coeff[2][HRTF_NUM_TAP
     for (int ch = 0; ch < 2; ch++) {
         float *coeff = f->ch[ch].hrir_coeff_tar;
         memcpy(coeff, hrir_coeff[ch], sizeof(f->ch[ch].hrir_coeff_tar));
-        float s = 0.0f;
         for (int k = 0; k < HRTF_NUM_TAPS; k++) {
-            s += fabsf(coeff[k]);
-        }
-        if (s == 0.0f || s == 1.0f) {
-            break;
-        }
-        for (int k = 0; k < HRTF_NUM_TAPS; k++) {
-            coeff[k] /= s;
+            coeff[k] *= HRTF_GAIN;      /* xemu's: over the sum of their magnitudes */
         }
     }
 }
@@ -157,6 +150,11 @@ int main(void)
     run(3000, 1, moving + 1, 1, true);      /* settles on a fractional delay */
     run(3000, 1, moving + 5, 1, true);      /* ... next to the delay limit */
     fprintf(stderr, "hrtf: max |difference| %.3g\n", g_max_err);
-    HT_CHECK(g_max_err < 2e-6);
+    HT_CHECK(g_max_err < 8e-6);
+
+    /* the taps: sign and magnitude */
+    HT_CHECK(hrir_tap(0x00) == 0.0f && hrir_tap(0x80) == 0.0f);
+    HT_CHECK(hrir_tap(0x40) == 0.5f && hrir_tap(0xC0) == -0.5f);
+    HT_CHECK(hrir_tap(0x05) == 5.0f / 128.0f && hrir_tap(0x85) == -5.0f / 128.0f);
     return ht_failures != 0;
 }

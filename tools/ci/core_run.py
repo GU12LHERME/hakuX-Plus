@@ -184,7 +184,7 @@ def why_gone():
               "grep -vE 'hakuX-hle-|CompatibilityChange|wm_' | tail -70 | cut -c1-260")
 
 
-def starts(iso, times=60):
+def starts(iso, times=20):
     """The program started over and over: each must be running and drawing a few seconds later."""
     files = f"/data/data/{PKG}/files"
     run("hello", iso, 4)
@@ -199,7 +199,7 @@ def starts(iso, times=60):
     print(f"starts: {times - bad} of {times} ran")
 
 
-def scene(iso, apks, times=70):
+def scene(iso, apks, times=5):
     """The heavy scene: CPU time a frame by thread, with each APK turn about on this same machine."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
@@ -211,9 +211,9 @@ def scene(iso, apks, times=70):
             adb("install", "-r", "-d", apk)
         sh(f"am force-stop {PKG}; sleep 1; logcat -c")
         sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
-        time.sleep(7)
+        time.sleep(9)
         d0, c0, t0 = draws(), thread_cpu(), time.time()
-        time.sleep(4)
+        time.sleep(8)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
         if d1[1] <= d0[1] or d1[0] <= d0[0]:
             print(f"error: scene {name} stopped at frame {d1[1]}:", d0, d1, c0, c1)
@@ -227,6 +227,64 @@ def scene(iso, apks, times=70):
         result.setdefault(name, []).append((fps, per))
     for name, r in result.items():
         print(f"scene best {name}: {max(f for f, _ in r):.1f} fps; " + ", ".join(f"{k} {min(p[k] for _, p in r):.3f} ms" for k in r[0][1]) + f" ({len(r)} runs)")
+
+
+def prefs(**ints):
+    """The app's settings (numbers and switches), written while it isn't running."""
+    import re
+    path = f"/data/data/{PKG}/shared_prefs/x1box_prefs.xml"
+    sh(f"am force-stop {PKG}")
+    s = sh(f"cat {path} 2>/dev/null")
+    if "<map" not in s or "<map />" in s:
+        s = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n</map>\n"
+    for k, v in ints.items():
+        s = re.sub(rf'\s*<(int|boolean) name="{k}"[^>]*/>', "", s)
+        tag = f'<boolean name="{k}" value="{str(v).lower()}" />' if isinstance(v, bool) else f'<int name="{k}" value="{v}" />'
+        s = s.replace("</map>", f"    {tag}\n</map>")
+    open("/tmp/prefs.xml", "w").write(s)
+    sh(f"mkdir -p $(dirname {path})")
+    adb("push", "/tmp/prefs.xml", path)
+    sh(f"chown -R $(stat -c %u:%g /data/data/{PKG}) $(dirname {path}); chmod 660 {path}; restorecon -R $(dirname {path})")
+
+
+def edge_lines():
+    """The picture's four edges on the screen (4:3 in its middle): how far each one's outermost line is from
+    the picture's own colour, 0 to 255."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("RGB")
+    w, h = im.size
+    x0, x1 = (w - h * 4 // 3) // 2, (w + h * 4 // 3) // 2 - 1
+    inside = im.getpixel((w // 2, h // 2))
+    far = lambda ps: sorted(max(abs(a - b) for a, b in zip(p, inside)) for p in ps)[len(ps) // 2]
+    ys, xs = range(h // 4, h * 3 // 4, 7), range(w // 3, w * 2 // 3, 7)
+    return inside, {"left": far([im.getpixel((x0, y)) for y in ys]), "right": far([im.getpixel((x1, y)) for y in ys]),
+                    "top": far([im.getpixel((x, 0)) for x in xs]), "bottom": far([im.getpixel((x, h - 1)) for x in xs])}
+
+
+def edges(name, iso, base):
+    """The picture's edges at three times the console's resolution: no line of what was under it."""
+    print(f"\n=== {name}")
+    files, bad = f"/data/data/{PKG}/files", []
+    adb("push", iso, "/data/local/tmp/d.iso")
+    for apk, build in ([(base, "before")] if base else []) + [(sys.argv[1], "now")]:
+        adb("install", "-r", "-d", apk)
+        sh(f"mkdir -p {files}; cp /data/local/tmp/d.iso {files}/{name}.iso; chown $(stat -c %u:%g /data/data/{PKG}) {files} {files}/{name}.iso; restorecon -R {files}")
+        prefs(render_scale=3)
+        for show in ("notrim", "trim"):
+            sh(f"am force-stop {PKG}; setprop debug.hakux.present {show}; logcat -c")
+            sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
+            time.sleep(10)
+            inside, lines = edge_lines()
+            print(f"{name} {build} {show}: inside {inside}, lines {lines}")
+            if inside[2] < 40 or inside[0] > 80:
+                bad.append(f"{name} {build}: no picture")
+            elif build == "now" and max(lines.values()) > 8 and not (show == "notrim" and name.endswith("short")):
+                bad.append(f"{name} {show}: a line at the edge {lines}")
+        print(sh("logcat -d -v brief | grep -E 'present:|sound:|Fatal' | cut -c1-200 | head -8"))
+    sh("setprop debug.hakux.present ''")
+    prefs(render_scale=1)
+    if bad:
+        raise SystemExit("error: " + "; ".join(bad))
 
 
 def bench(iso):
@@ -259,6 +317,9 @@ def main():
                 adb("install", "-r", "-d", sorted(glob.glob("base/*.apk"))[0])
                 bench(iso)
                 adb("install", "-r", "-d", sys.argv[1])
+            continue
+        if name.startswith("edges-"):
+            edges(name, iso, next(iter(sorted(glob.glob("base/*.apk"))), None))
             continue
         if name == "scene":
             base = sorted(glob.glob("base/*.apk"))

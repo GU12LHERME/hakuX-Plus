@@ -211,6 +211,7 @@ static inline void apu_wr32(void *p, uint32_t v)
 typedef struct ApuConfig {
     bool use_dsp;           /* GP / EP frames run to completion (else 1000 DSP cycles) */
     bool hrtf;              /* the 3D voices' HRTF filters */
+    bool downmix;           /* without use_dsp, each voice where its mixbins are (vp/downmix.h) */
     float volume_limit;     /* output scale, 1: none */
     int num_workers;        /* VP voice workers, 0: by the CPU count */
 } ApuConfig;

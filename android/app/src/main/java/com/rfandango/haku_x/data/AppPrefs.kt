@@ -133,6 +133,16 @@ class AppPrefs(context: Context) {
       ?: NativeCoreActivity.UPSCALE_BILINEAR
     set(value) = sp.edit { putString(NativeCoreActivity.PREF_UPSCALE, value) }
 
+  /** The picture's outermost lines left out, as a television's edges hid them (read at game start). */
+  var edgeTrim: Boolean
+    get() = sp.getBoolean(NativeCoreActivity.PREF_EDGE_TRIM, true)
+    set(value) = sp.edit { putBoolean(NativeCoreActivity.PREF_EDGE_TRIM, value) }
+
+  /** How the voices are mixed: bins, console (its own programs, heavy) or max (as before; read at game start). */
+  var sound: String
+    get() = sp.getString(NativeCoreActivity.PREF_SOUND, NativeCoreActivity.SOUND_BINS) ?: NativeCoreActivity.SOUND_BINS
+    set(value) = sp.edit { putString(NativeCoreActivity.PREF_SOUND, value) }
+
   // The console's video settings, as its dashboard keeps them (EEPROM video
   // flags and the AV cable): games choose their display modes from these.
 

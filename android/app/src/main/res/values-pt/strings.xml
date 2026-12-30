@@ -617,4 +617,12 @@
   <string name="settings_show_device_desc">Ao lado dos FPS: a temperatura e a carga da bateria.</string>
   <string name="settings_cpu_hint">Manter a CPU rápida para o jogo</string>
   <string name="settings_cpu_hint_desc">Informa ao Android quanto o jogo precisa da CPU, para ela não desacelerar entre um quadro e outro. Quando quem limita é a GPU, a CPU pode descansar.</string>
+  <string name="settings_section_sound">Som</string>
+  <string name="settings_edge_trim">Esconder as linhas nas bordas da imagem</string>
+  <string name="settings_edge_trim_desc">Tira as linhas mais externas da imagem (meio por cento de cada lado), onde alguns jogos mostram cores soltas que a borda da TV escondia.</string>
+  <string name="settings_sound">Mistura do som</string>
+  <string name="settings_sound_desc">Se o som de um jogo ficar errado, experimente outra.</string>
+  <string name="settings_sound_bins">Automática (cada som onde o jogo o coloca)</string>
+  <string name="settings_sound_console">Completa, com os efeitos do próprio console (experimental, pesa no processador)</string>
+  <string name="settings_sound_max">Antiga (como no hakuX original)</string>
 </resources>

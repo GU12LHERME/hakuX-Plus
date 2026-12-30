@@ -67,6 +67,10 @@ typedef struct MCPXAPUVoiceFilter {
     int16_t adpcm_pcm[65 * 2];
     uint32_t adpcm_raw_len;     /* 0: none */
     uint8_t adpcm_channels;
+    /* its gains in the output at the end of the last frame (downmix.h),
+     * unset until its first; not saved */
+    float out_gain[2][2];
+    bool out_gain_set;
 } MCPXAPUVoiceFilter;
 
 typedef struct VoiceWorkItem {

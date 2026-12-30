@@ -26,7 +26,7 @@ jobs:
         id: cache
         with:
           path: xbox
-          key: nxdk-${{ hashFiles('tools/ci/core_programs.sh', 'tools/ci/xbox_scene.py', 'tools/ci/xbox_bench/*') }}
+          key: nxdk-${{ hashFiles('tools/ci/core_programs.sh', 'tools/ci/xbox_*.py', 'tools/ci/xbox_bench/*') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: bash tools/ci/core_programs.sh xbox
       - uses: actions/upload-artifact@v5
@@ -36,10 +36,6 @@ jobs:
 
   android:
     needs: programs
-    strategy:
-      fail-fast: false
-      matrix:
-        which: [now-1, now-2, now-3, before-1, before-2, before-3]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -77,7 +73,4 @@ jobs:
           docker ps -a; docker logs android | tail -40; docker exec android logcat -d | tail -80 || true
           exit 1
       - name: The core
-        run: |
-          case ${{ matrix.which }} in before*) apk=$(ls base/*.apk);; *) apk=$(ls out/*.apk);; esac
-          rm -rf base
-          python3 tools/ci/core_run.py "$apk" xbox symbols
+        run: python3 tools/ci/core_run.py out/*.apk xbox symbols

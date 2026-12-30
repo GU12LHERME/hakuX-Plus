@@ -28,6 +28,7 @@
 #define HW_XBOX_MCPX_HRTF_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <stddef.h>
 #include <math.h>
@@ -44,6 +45,27 @@
 #define HRTF_MAX_DELAY_SAMPLES  42
 #define HRTF_BUFLEN             (HRTF_NUM_TAPS + HRTF_MAX_DELAY_SAMPLES)
 #define HRTF_PARAM_SMOOTH_ALPHA 0.01f
+
+/* An HRIR tap as the guest writes it, -1..1: sign and magnitude, not two's
+ * complement. DirectSound's tables (its 61 azimuths by 31 elevations, the
+ * same in every title looked at) have 19845 taps with the sign bit, all from
+ * 0x81 to 0xD8: read as two's complement none of them is ever a small
+ * negative number, and responses that die out (.. 01 00 87 85 05 0B 06 84)
+ * end in full-scale spikes. They did here: every direction's filter had a
+ * noise of its own. */
+static inline float hrir_tap(uint8_t v)
+{
+    const float m = (float)(v & 0x7F) / 128.0f;
+    return v & 0x80 ? -m : m;
+}
+
+/* The filter's gain. It was one over the sum of each ear's taps' magnitudes,
+ * which took the tables' difference between the ears away and left a 3D voice
+ * some 4 dB under the same sound in a 2D one (at DirectSound's default
+ * headrooms: 6 dB for a 2D voice, none for a 3D one). One gain for all of
+ * them keeps the ears apart, and 1/4 has the two as loud, on average over
+ * the directions (300-3500 Hz: -6.2 dB, -9.7 before). */
+#define HRTF_GAIN 0.25f
 
 typedef struct {
     int buf_pos;
@@ -74,15 +96,9 @@ hrtf_filter_set_target_params(HrtfFilter *f, float hrir_coeff[2][HRTF_NUM_TAPS],
     for (int ch = 0; ch < 2; ch++) {
         const float *coeff = hrir_coeff[ch];
 
-        // Normalize coefficients for unity filter gain (each channel's own)
-        float s = 0.0f;
-        for (int k = 0; k < HRTF_NUM_TAPS; k++) {
-            s += fabsf(coeff[k]);
-        }
-        const bool norm = !(s == 0.0f || s == 1.0f);
         float *tar = f->ch[ch].hrir_coeff_tar;
         for (int k = 0; k < HRTF_NUM_TAPS; k++) {
-            tar[HRTF_NUM_TAPS - 1 - k] = norm ? coeff[k] / s : coeff[k];
+            tar[HRTF_NUM_TAPS - 1 - k] = coeff[k] * HRTF_GAIN;
         }
         tar[HRTF_NUM_TAPS] = 0.0f;
     }

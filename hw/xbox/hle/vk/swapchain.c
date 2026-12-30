@@ -107,14 +107,15 @@ static struct {
 
 /* rect: x0, y0, x1, y1 in the window's clip space; rot: that space turned
  * into the image's (the panel's orientation: pre-rotated), x' = rot.x x +
- * rot.y y, y' = rot.z x + rot.w y */
+ * rot.y y, y' = rot.z x + rot.w y; trim: the part of the frame left out at
+ * each side (x: left and right, y: top and bottom) */
 static const char k_vs[] =
     "#version 450\n"
-    "layout(push_constant) uniform P { vec4 rect; vec4 extra; vec4 rot; } pc;\n"
+    "layout(push_constant) uniform P { vec4 rect; vec4 extra; vec4 rot; vec4 trim; } pc;\n"
     "layout(location = 0) out vec2 v_uv;\n"
     "void main() {\n"
     "  vec2 c = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);\n"
-    "  v_uv = c;\n"
+    "  v_uv = mix(pc.trim.xy, 1.0 - pc.trim.xy, c);\n"
     "  vec2 p = mix(pc.rect.xy, pc.rect.zw, c);\n"
     "  gl_Position = vec4(pc.rot.x * p.x + pc.rot.y * p.y, pc.rot.z * p.x + pc.rot.w * p.y, 0.0, 1.0);\n"
     "}\n";
@@ -122,7 +123,7 @@ static const char k_vs[] =
  * a channel's 256 after another's, as gamma.c's) */
 static const char k_fs_head[] =
     "#version 450\n"
-    "layout(push_constant) uniform P { vec4 rect; vec4 extra; vec4 rot; } pc;\n"
+    "layout(push_constant) uniform P { vec4 rect; vec4 extra; vec4 rot; vec4 trim; } pc;\n"
     "layout(set = 0, binding = 0) uniform sampler2D u_tex;\n"
     "layout(set = 0, binding = 1, std140) uniform G { uvec4 w[48]; } g;\n"
     "layout(location = 0) in vec2 v_uv;\n"
@@ -390,7 +391,7 @@ static bool init(void)
         T.vkCreateDescriptorSetLayout(g_hvk.dev, &dci, NULL, &g_ps.dsl) != VK_SUCCESS) {
         return false;
     }
-    VkPushConstantRange pcr = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48 };
+    VkPushConstantRange pcr = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64 };
     VkPipelineLayoutCreateInfo lci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
         .pSetLayouts = &g_ps.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr };
@@ -835,7 +836,7 @@ static void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImage
 
 /* A quad of pipeline p over rect (clip space) into the rendering open. */
 static void quad(VkCommandBuffer cb, PsFrame *f, unsigned set, VkPipeline p, VkImageView src,
-                 const float pc[12], uint32_t w, uint32_t h)
+                 const float pc[16], uint32_t w, uint32_t h)
 {
     VkDescriptorImageInfo ii = { g_ps.smp, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorBufferInfo bi = { g_ps.ubo, (VkDeviceSize)(f - g_ps.fr) * PS_RAMP, 768 };
@@ -851,7 +852,7 @@ static void quad(VkCommandBuffer cb, PsFrame *f, unsigned set, VkPipeline p, VkI
     T.vkCmdSetViewport(cb, 0, 1, &vp);
     T.vkCmdSetScissor(cb, 0, 1, &sc);
     T.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_ps.pl, 0, 1, &f->set[set], 0, NULL);
-    T.vkCmdPushConstants(cb, g_ps.pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48, pc);
+    T.vkCmdPushConstants(cb, g_ps.pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 64, pc);
     T.vkCmdDraw(cb, 4, 1, 0, 0);
 }
 
@@ -886,7 +887,7 @@ static void log_path(unsigned p, bool fxaa, uint32_t vw, uint32_t vh)
             p == P_AREA ? "averaged down" : p == P_SGSR ? "scaled up by SGSR" : "bilinear");
 }
 
-void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, uint64_t key)
+void hle_present_end(float sx, float sy, float trim, bool fxaa, int upscale, bool average, uint64_t key)
 {
     g_ps.shown = false;
     PsFrame *f = &g_ps.fr[g_ps.cur];
@@ -928,7 +929,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
                 rendering(cb, g_ps.fx_view, g_ps.f.w, g_ps.f.h, false);
-                static const float whole[12] = { -1.0f, -1.0f, 1.0f, 1.0f, 0, 0, 0, 0, 1.0f, 0, 0, 1.0f };
+                static const float whole[16] = { -1.0f, -1.0f, 1.0f, 1.0f, 0, 0, 0, 0, 1.0f, 0, 0, 1.0f };
                 quad(cb, f, 1, g_ps.pipe[P_FXAA], g_ps.f.view, whole, g_ps.f.w, g_ps.f.h);
                 T.vkCmdEndRendering(cb);
                 barrier(cb, g_ps.fx_img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -950,9 +951,11 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, u
         /* the frame's pixels per window pixel: over 1 (either axis) averaged
          * down, under 1 scaled up as chosen */
         const float vw = sx * (float)ww, vh = sy * (float)wh;
-        const float rx = (float)g_ps.f.w / vw, ry = (float)g_ps.f.h / vh;
+        const float seen = 1.0f - 2.0f * trim;
+        const float rx = (float)g_ps.f.w * seen / vw, ry = (float)g_ps.f.h * seen / vh;
         unsigned p = P_BILINEAR;
-        float pc[12] = { -sx, -sy, sx, sy, 0.0f, 0.0f, 0.0f, 0.0f, g_ps.rot[0], g_ps.rot[1], g_ps.rot[2], g_ps.rot[3] };
+        float pc[16] = { -sx, -sy, sx, sy, 0.0f, 0.0f, 0.0f, 0.0f,
+                         g_ps.rot[0], g_ps.rot[1], g_ps.rot[2], g_ps.rot[3], trim, trim, 0.0f, 0.0f };
         if ((rx > 1.01f || ry > 1.01f) && average && g_ps.pipe[P_AREA]) {
             p = P_AREA;
             pc[4] = rx;

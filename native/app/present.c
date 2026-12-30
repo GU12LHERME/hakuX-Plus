@@ -21,6 +21,14 @@ static int g_aspect = NC_ASPECT_AUTO;
 static bool g_widescreen;
 static bool g_fxaa;
 static int g_upscale = NC_UPSCALE_BILINEAR;
+/* The outermost lines of the frame left out, as a television's overscan
+ * leaves them out: titles were made for it, and their backgrounds and menus
+ * stop a pixel or two short of the frame's edges, where an earlier picture
+ * or the clear colour shows (The Simpsons: Hit & Run's menus: two columns on
+ * the right, a row at the top). 1/200 a side: 3.2 columns and 2.4 rows of
+ * 640x480, where a television hid 15 to 30. */
+static bool g_trim = true;
+#define TRIM (1.0f / 200.0f)
 static bool g_shown;
 
 /* Frame rate from the HLE GPU's presented frames. */
@@ -29,23 +37,29 @@ static float g_fps, g_avg_ms, g_last_ms;
 
 /* debug.hakux.present, for comparisons on the device (read every 64
  * refreshes): "fxaa" / "nofxaa", "sgsr" / "bilinear" (the upscaling),
- * "noaverage" (a larger frame sampled bilinearly); otherwise the settings. */
+ * "noaverage" (a larger frame sampled bilinearly), "trim" / "notrim" (the
+ * frame's edges); otherwise the settings. */
 static struct {
-    int fxaa, upscale;      /* -1: the setting's */
+    int fxaa, upscale, trim; /* -1: the setting's */
     bool average;
-} g_dbg = {-1, -1, true};
+} g_dbg = {-1, -1, -1, true};
 
 bool nc_present_init(void)
 {
     hle_disp_gamma_by_consumer(true); /* before the core starts: frames come without it */
-    nc_log("hakuX-app", "present: Vulkan; FXAA %s, upscaling %s", g_fxaa ? "on" : "off",
-           g_upscale == NC_UPSCALE_SGSR ? "SGSR" : "bilinear");
+    nc_log("hakuX-app", "present: Vulkan; FXAA %s, upscaling %s%s", g_fxaa ? "on" : "off",
+           g_upscale == NC_UPSCALE_SGSR ? "SGSR" : "bilinear", g_trim ? ", the frame's edges left out" : "");
     return true;
 }
 
 void nc_present_set_fxaa(bool on)
 {
     g_fxaa = on;
+}
+
+void nc_present_set_trim(bool on)
+{
+    g_trim = on;
 }
 
 void nc_present_set_upscale(int mode)
@@ -119,6 +133,7 @@ static void debug_poll(void)
     g_dbg.fxaa = strstr(v, "nofxaa") ? 0 : strstr(v, "fxaa") ? 1 : -1;
     g_dbg.upscale = strstr(v, "sgsr") ? NC_UPSCALE_SGSR : strstr(v, "bilinear") ? NC_UPSCALE_BILINEAR : -1;
     g_dbg.average = !strstr(v, "noaverage");
+    g_dbg.trim = strstr(v, "notrim") ? 0 : strstr(v, "trim") ? 1 : -1;
 }
 
 /* The frame's half size in the window (clip space): letterboxed to the
@@ -169,10 +184,11 @@ bool nc_present_frame(struct ANativeWindow *win)
     count_frames();
     debug_poll();
     const bool fxaa = g_dbg.fxaa < 0 ? g_fxaa : g_dbg.fxaa != 0;
+    const bool trim = g_dbg.trim < 0 ? g_trim : g_dbg.trim != 0;
     const int upscale = g_dbg.upscale < 0 ? g_upscale : g_dbg.upscale;
     /* what places and filters the frame, beside it and the window */
     const uint64_t key = (uint64_t)fxaa | (uint64_t)upscale << 1 | (uint64_t)g_dbg.average << 4 |
-                         (uint64_t)g_widescreen << 5 | (uint64_t)(uint32_t)g_aspect << 8;
+                         (uint64_t)g_widescreen << 5 | (uint64_t)trim << 6 | (uint64_t)(uint32_t)g_aspect << 8;
     if (hle_present_unchanged(win, key)) {
         nc_dev_nv2a_display_pickup(now_ns()); /* it looked: the vblank keeps clear of it */
         wait_next_vsync();
@@ -188,6 +204,6 @@ bool nc_present_frame(struct ANativeWindow *win)
         place(fw, fh, ww, wh, &sx, &sy);
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
-    hle_present_end(sx, sy, fxaa, upscale, g_dbg.average, key);
+    hle_present_end(sx, sy, trim ? TRIM : 0.0f, fxaa, upscale, g_dbg.average, key);
     return true;
 }

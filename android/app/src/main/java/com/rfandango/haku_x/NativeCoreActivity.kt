@@ -281,6 +281,10 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * the screen is scaled up (a larger one is averaged down). */
     args += "fxaa=${if (settings.fxaa) 1 else 0}"
     args += "upscale=${settings.upscaleFilter}"
+    /* The picture's outermost lines, which a television's edges hid. */
+    args += "trim=${if (settings.edgeTrim) 1 else 0}"
+    /* How the console's voices become the phone's two channels. */
+    args += "sound=${settings.sound}"
     /* The console's video settings (widescreen, 480p/720p/1080i, the cable)
      * and its language. */
     args += "video=%x".format(settings.videoFlags())
@@ -1286,6 +1290,11 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     const val PREF_ASPECT = "aspect_ratio"
     const val ASPECT_AUTO = "auto"
     const val PREF_FXAA = "fxaa"
+    const val PREF_EDGE_TRIM = "edge_trim"
+    const val PREF_SOUND = "sound"
+    const val SOUND_BINS = "bins"
+    const val SOUND_CONSOLE = "console"
+    const val SOUND_MAX = "max"
     const val PREF_UPSCALE = "upscale_filter"
     const val UPSCALE_BILINEAR = "bilinear"
     const val UPSCALE_SGSR = "sgsr"

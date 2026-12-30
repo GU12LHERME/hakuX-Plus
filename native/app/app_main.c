@@ -8,7 +8,8 @@
  *            and the window's: "aspect=auto|4:3|16:9|stretch" the picture's
  *            shape, "fxaa=0|1" FXAA over each frame and
  *            "upscale=bilinear|sgsr" how a frame smaller than its place on
- *            screen is scaled up; "padinput=sdl" the legacy input (the first
+ *            screen is scaled up; "trim=0|1" the picture's outermost lines
+ *            left out; "sound=bins|console|max" how the voices are mixed; "padinput=sdl" the legacy input (the first
  *            SDL gamepad as player 1); "vkdriver=" the custom Vulkan driver
  *            (vkdriver.c)
  *
@@ -571,6 +572,15 @@ EXPORT int SDL_main(int argc, char *argv[])
         }
         if (!strncmp(argv[i], "fxaa=", 5)) {
             nc_present_set_fxaa(atoi(argv[i] + 5) != 0);
+        }
+        /* sound=bins|console|max: the APU's mix (native/dev/apu/apu.c
+         * config_init); debug.hakux.env's choice stays */
+        if (!strncmp(argv[i], "sound=", 6)) {
+            setenv("NC_APU_DSP", !strcmp(argv[i] + 6, "console") ? "1" : "0", 0);
+            setenv("NC_APU_MIX", !strcmp(argv[i] + 6, "max") ? "0" : "1", 0);
+        }
+        if (!strncmp(argv[i], "trim=", 5)) {
+            nc_present_set_trim(atoi(argv[i] + 5) != 0);
         }
         if (!strncmp(argv[i], "upscale=", 8)) {
             nc_present_set_upscale(!strcmp(argv[i] + 8, "sgsr") ? NC_UPSCALE_SGSR : NC_UPSCALE_BILINEAR);

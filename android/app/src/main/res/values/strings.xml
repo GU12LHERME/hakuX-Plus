@@ -616,4 +616,12 @@
   <string name="settings_show_device_desc">Beside the frame rate: the battery\'s temperature and charge.</string>
   <string name="settings_cpu_hint">Keep the CPU fast for the game</string>
   <string name="settings_cpu_hint_desc">Tells Android what the game needs of the CPU, so the clocks don\'t fall between frames; they may when it is the GPU that holds the game back.</string>
+  <string name="settings_section_sound">Sound</string>
+  <string name="settings_edge_trim">Hide the picture\'s edge lines</string>
+  <string name="settings_edge_trim_desc">Leaves out the outermost lines of the picture (half a percent a side), where some games show stray colours a television\'s edges hid.</string>
+  <string name="settings_sound">Sound mix</string>
+  <string name="settings_sound_desc">Try another one if a game\'s sound is wrong.</string>
+  <string name="settings_sound_bins">Automatic (each sound where the game places it)</string>
+  <string name="settings_sound_console">Full, with the console\'s own effects (experimental, heavy on the CPU)</string>
+  <string name="settings_sound_max">Old (as in the original hakuX)</string>
 </resources>

@@ -62,6 +62,22 @@ hle_test(test_vsh)
 hle_test(test_ffhw)
 hle_test(test_psh)
 hle_test(test_apu_hrtf)
+hle_test(test_apu_downmix)
+if(UNIX)
+  # the whole APU but its output (out.c: AAudio's)
+  hle_test(test_apu_mix)
+  target_sources(test_apu_mix PRIVATE
+    ${REPO_ROOT}/native/dev/apu/apu.c
+    ${REPO_ROOT}/native/dev/apu/vp/vp.c
+    ${REPO_ROOT}/native/dev/apu/vp/resample.c
+    ${REPO_ROOT}/native/dev/apu/dsp/gp_ep.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_cpu.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_dma.c)
+  target_compile_definitions(test_apu_mix PRIVATE _GNU_SOURCE)
+  find_package(Threads REQUIRED)
+  target_link_libraries(test_apu_mix Threads::Threads)
+endif()
 hle_test(test_cheats)
 hle_test(test_vkcompat)
 # vk/compat_map.h: the Khronos headers alone (SDL3's copy)

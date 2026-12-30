@@ -104,6 +104,9 @@ static AAudioStream *open_stream(aaudio_result_t *r)
         AAudioStreamBuilder_setChannelCount(b, 2);
         AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
         AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        /* a game's sound: Android's default is a music player's, which its
+         * volume levellers and "sound quality" effects take as one */
+        AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
         AAudioStreamBuilder_setFramesPerDataCallback(b, g_out.samples);
         AAudioStreamBuilder_setDataCallback(b, on_data, NULL);
         AAudioStreamBuilder_setErrorCallback(b, on_error, NULL);

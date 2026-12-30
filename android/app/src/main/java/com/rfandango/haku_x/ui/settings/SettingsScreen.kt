@@ -95,6 +95,9 @@ fun SettingsScreen(
   var aspect by remember { mutableStateOf(prefs.aspectRatio) }
   var fxaa by remember { mutableStateOf(prefs.fxaa) }
   var upscale by remember { mutableStateOf(prefs.upscaleFilter) }
+  var edgeTrim by remember { mutableStateOf(prefs.edgeTrim) }
+  var sound by remember { mutableStateOf(prefs.sound) }
+  var soundDialog by remember { mutableStateOf(false) }
   var upscaleDialog by remember { mutableStateOf(false) }
   var format by remember { mutableStateOf(prefs.screenFormat) }
   var p480 by remember { mutableStateOf(prefs.video480p) }
@@ -353,6 +356,13 @@ fun SettingsScreen(
         modifier = Modifier.clickable { upscaleDialog = true },
       )
       SwitchItem(
+        title = stringResource(R.string.settings_edge_trim),
+        summary = stringResource(R.string.settings_edge_trim_desc) + " " +
+          stringResource(R.string.settings_applies_next_start),
+        checked = edgeTrim,
+        onChange = { edgeTrim = it; prefs.edgeTrim = it },
+      )
+      SwitchItem(
         title = stringResource(R.string.settings_async_shaders),
         summary = stringResource(R.string.settings_async_shaders_desc) + " " +
           stringResource(R.string.settings_applies_next_start),
@@ -372,6 +382,18 @@ fun SettingsScreen(
         headlineContent = { Text(stringResource(R.string.settings_gpu_driver_title)) },
         supportingContent = { Text(driver) },
         modifier = Modifier.clickable(enabled = customDrivers, onClick = onGpuDriver),
+      )
+
+      Section(stringResource(R.string.settings_section_sound))
+      ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_sound)) },
+        supportingContent = {
+          Text(
+            stringResource(soundLabel(sound)) + ". " + stringResource(R.string.settings_sound_desc) + " " +
+              stringResource(R.string.settings_applies_next_start)
+          )
+        },
+        modifier = Modifier.clickable { soundDialog = true },
       )
 
       Section(stringResource(R.string.settings_section_updates))
@@ -479,6 +501,15 @@ fun SettingsScreen(
       onDismiss = { upscaleDialog = false },
     )
   }
+  if (soundDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.settings_sound),
+      options = SOUNDS.map { it to stringResource(soundLabel(it)) },
+      current = sound,
+      onPick = { sound = it; prefs.sound = it; soundDialog = false },
+      onDismiss = { soundDialog = false },
+    )
+  }
   if (scaleDialog) {
     ChoiceDialog(
       title = stringResource(R.string.settings_scale),
@@ -530,6 +561,8 @@ internal fun scaleLabel(value: Int) = if (value == 1) stringResource(R.string.se
 
 internal val ASPECTS = listOf("auto", "4:3", "16:9", "stretch")
 
+internal val SOUNDS =
+  listOf(NativeCoreActivity.SOUND_BINS, NativeCoreActivity.SOUND_CONSOLE, NativeCoreActivity.SOUND_MAX)
 internal val UPSCALERS = listOf(NativeCoreActivity.UPSCALE_BILINEAR, NativeCoreActivity.UPSCALE_SGSR)
 internal val FORMATS = listOf(AppPrefs.FORMAT_NORMAL, AppPrefs.FORMAT_LETTERBOX, AppPrefs.FORMAT_WIDESCREEN)
 internal val CABLES = listOf(AppPrefs.AV_HDTV, AppPrefs.AV_STANDARD, AppPrefs.AV_SVIDEO)
@@ -606,6 +639,12 @@ internal fun cableLabel(value: String) = when (value) {
 internal fun upscaleLabel(value: String) = when (value) {
   NativeCoreActivity.UPSCALE_SGSR -> R.string.settings_upscale_sgsr
   else -> R.string.settings_upscale_bilinear
+}
+
+internal fun soundLabel(value: String) = when (value) {
+  NativeCoreActivity.SOUND_CONSOLE -> R.string.settings_sound_console
+  NativeCoreActivity.SOUND_MAX -> R.string.settings_sound_max
+  else -> R.string.settings_sound_bins
 }
 
 internal fun aspectLabel(value: String) = when (value) {

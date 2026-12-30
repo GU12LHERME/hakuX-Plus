@@ -17,6 +17,8 @@ enum class GameSetting(val key: String) {
   ASPECT("aspect"),
   FXAA("fxaa"),
   UPSCALE("upscale"),
+  EDGE_TRIM("edge_trim"),
+  SOUND("sound"),
   LANGUAGE("language"),
   SCREEN_FORMAT("screen_format"),
   VIDEO_480P("480p"),
@@ -101,6 +103,8 @@ class RunSettings(
   val aspectRatio get() = text(GameSetting.ASPECT, modAspect ?: app.aspectRatio)
   val fxaa get() = bool(GameSetting.FXAA, app.fxaa)
   val upscaleFilter get() = text(GameSetting.UPSCALE, app.upscaleFilter)
+  val edgeTrim get() = bool(GameSetting.EDGE_TRIM, app.edgeTrim)
+  val sound get() = text(GameSetting.SOUND, app.sound)
   val language get() = text(GameSetting.LANGUAGE, app.language)
   val screenFormat get() = text(GameSetting.SCREEN_FORMAT, app.screenFormat)
   val video480p get() = bool(GameSetting.VIDEO_480P, app.video480p)

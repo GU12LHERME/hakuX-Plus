@@ -40,6 +40,7 @@ uint32_t g_apu_ram_size;
 ApuConfig g_apu_config = {
     .use_dsp = false,
     .hrtf = true,
+    .downmix = true,
     .volume_limit = 1.0f,
     .num_workers = 0,
 };
@@ -667,7 +668,9 @@ static void *mcpx_apu_frame_thread(void *arg)
 }
 
 /* The app's audio settings: the defaults above; NC_APU_DSP=1 runs the GP and
- * EP frames to completion, NC_APU_HRTF=0 turns the 3D voices' filters off,
+ * EP frames to completion (the console's own mix and effects),
+ * NC_APU_MIX=0 mixes every voice in both ears at its largest volume, as
+ * before downmix.h, NC_APU_HRTF=0 turns the 3D voices' filters off,
  * NC_APU_WORKERS=n sets the voice workers (0: by the CPU count),
  * NC_APU_TRAP_PARK=1 stops the frames while the FE is trapped, as they did
  * before (an A/B switch). */
@@ -675,8 +678,13 @@ static void config_init(void)
 {
     g_apu_config.use_dsp = getenv_int_clamped("NC_APU_DSP", 0, 1, g_apu_config.use_dsp);
     g_apu_config.hrtf = getenv_int_clamped("NC_APU_HRTF", 0, 1, g_apu_config.hrtf);
+    g_apu_config.downmix = getenv_int_clamped("NC_APU_MIX", 0, 1, g_apu_config.downmix);
     g_apu_config.num_workers = getenv_int_clamped("NC_APU_WORKERS", 0, 64, g_apu_config.num_workers);
     g_trap_park = getenv_int_clamped("NC_APU_TRAP_PARK", 0, 1, 0);
+    nc_log("hakuX-apu", "sound: %s, 3D filters %s",
+           g_apu_config.use_dsp ? "the console's own mix (GP and EP)" :
+           g_apu_config.downmix ? "voices mixed by their mixbins" : "voices mixed at their largest volume",
+           g_apu_config.hrtf ? "on" : "off");
 }
 
 /* NC_TRACE_APU: every 2 s, the registers that decide whether the APU

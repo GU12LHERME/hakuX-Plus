@@ -348,12 +348,21 @@ static inline const char *hle_push_glsl(void)
  * row as an earlier pass left them, and Splinter Cell Chaos Theory's bloom
  * blurred the blue its EMF vision had left there into a band along the
  * frame's left and top. Positions on a texel's centre move to its first
- * image pixel's: the texel is covered, or not, whole. */
+ * image pixel's: the texel is covered, or not, whole.
+ * On a centre means within 1/1024 of it: the program's own arithmetic (a
+ * divide by w, 1 / w rounded) leaves a quad's corner a few 1/100000 off, an
+ * exact test missed it, and the image kept a line of an earlier picture
+ * along its left and top (Ultimate Spider-Man's movies). And in the target's
+ * first column and row, any position up to the centre: whatever offset the
+ * title gives its full-target quads, the NV2A covers that texel. */
 #define HLE_TEXEL_EDGE_FLAG 4096u
 #define HLE_TEXEL_EDGE_GLSL(v) \
     "  { uint rsc = (pc.flags >> 16) & 255u;\n" \
-    "    if (rsc > 1u && (pc.flags & 4096u) == 0u)\n" \
-    "      " v " -= vec2(equal(fract(" v "), vec2(0.5))) * (0.5 - 0.5 / float(rsc)); }\n"
+    "    if (rsc > 1u && (pc.flags & 4096u) == 0u) {\n" \
+    "      float fpx = 0.5 / float(rsc);\n" \
+    "      vec2 tc = floor(" v ") + 0.5;\n" \
+    "      " v " = mix(" v ", tc - 0.5 + fpx, lessThan(abs(" v " - tc), vec2(1.0 / 1024.0)));\n" \
+    "      " v " = mix(" v ", vec2(fpx), lessThan(abs(" v " - 0.5 * (0.5 + fpx)), vec2(0.5 * (0.5 - fpx) + 1.0 / 1024.0))); } }\n"
 
 /* GLSL source into buf (NUL-terminated); returns its length, or 0 if it did
  * not fit. */
