@@ -933,6 +933,11 @@ static uint64_t HalReadSMBusValue(NcKernel *k, NcFrame *f, const uint32_t *a)
         case 0x04: v = av_pack_smc(); break; /* the AV pack, as the TV encoder reports it */
         default: break;
         }
+    } else if ((a[0] & 0xFE) == 0x8A && a[1] == 0x06) {
+        /* the TV encoder's (a Conexant's) field counter: D3D, reset before a
+         * movie, waits for its own vblank count to agree with it (Over the
+         * Hedge stopped there; as xemu has it) */
+        v = (uint32_t)(nc_dev_nv2a_vblanks() & 0x0F);
     }
     if (a[3]) {
         nc_vm_wr32(k->vm, a[3], v);
