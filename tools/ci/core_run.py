@@ -164,35 +164,39 @@ def thread_cpu():
 
 
 def draws():
-    """The decoder's count and when it logged it."""
-    l = [x for x in sh("logcat -d -v epoch | grep 'hakuX-hle-pb' | grep -oE '^ *[0-9.]+|swaps [0-9]+|draws [0-9]+' | tail -3").split("\n") if x.strip()]
-    return float(l[0]), int(l[1].split()[1]), int(l[2].split()[1])
+    """The decoder's count of frames and draws, and when it logged it."""
+    import re
+    for _ in range(20):
+        for l in reversed(sh("logcat -d -v epoch | grep 'hakuX-hle-pb' | grep ' swaps ' | tail -3").splitlines()):
+            m = re.search(r"^ *([0-9.]+) .* swaps (\d+) draws (\d+)", l)
+            if m:
+                return float(m[1]), int(m[2]), int(m[3])
+        time.sleep(1)
+    raise SystemExit("error: the scene draws nothing")
 
 
-def scene(iso):
-    """The heavy scene with each build of the core, turn about: CPU time a frame by thread."""
+def scene(iso, runs=(("", ""),) * 3):
+    """The heavy scene: CPU time a frame by thread. runs: (name, debug property=value) turn about."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
     run("scene", iso, 15)
+    profile("scene", 10)
     result = {}
-    for lib in ("hakuxcore", "hakuxcore82") * 3:
-        sh(f"am force-stop {PKG}; logcat -c; echo {lib} > {files}/core_library; chmod 644 {files}/core_library")
+    for name, prop in runs:
+        sh(f"am force-stop {PKG}; logcat -c")
+        if prop:
+            sh("setprop {} {}".format(*prop.split("=")))
         sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
         time.sleep(12)
         d0, c0, t0 = draws(), thread_cpu(), time.time()
-        time.sleep(25)
+        time.sleep(20)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
         fps = (d1[1] - d0[1]) / (d1[0] - d0[0])
-        frames = fps * (t1 - t0)
-        per = {k: (c1[k] - c0[k]) / frames for k in c0}
-        loaded = sh("logcat -d | grep -o 'core library: .*' | tail -1").strip()
-        print(f"{lib} ({loaded}): {fps:.1f} fps, {(d1[2] - d0[2]) / max(1, d1[1] - d0[1]):.0f} draws a frame; ms a frame: " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()))
-        result.setdefault(lib, []).append(per)
-    for k in ("vcpu", "decode", "render"):
-        g, n = (min(r[k] for r in result[x]) for x in ("hakuxcore", "hakuxcore82"))
-        print(f"scene {k}: generic {g:.3f} ms, armv8.2 {n:.3f} ms a frame ({(n / g - 1) * 100:+.1f}%)")
-    sh(f"rm {files}/core_library")
-    profile("scene", 8)
+        per = {k: (c1[k] - c0[k]) / (fps * (t1 - t0)) for k in c0}
+        print(f"scene {name}: {fps:.1f} fps, {(d1[2] - d0[2]) / max(1, d1[1] - d0[1]):.0f} draws a frame; ms a frame: " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()))
+        result.setdefault(name, []).append((fps, per))
+    for name, r in result.items():
+        print(f"scene best {name}: {max(f for f, _ in r):.1f} fps; " + ", ".join(f"{k} {min(p[k] for _, p in r):.3f} ms" for k in r[0][1]))
 
 
 def bench(iso):
