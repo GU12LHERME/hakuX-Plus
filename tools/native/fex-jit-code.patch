@@ -1,0 +1,327 @@
+hakuX Plus: less code for the same guest code (tools/ci: core test's bench; fuzzed against the unpatched JIT
+and an x86 processor). For this fork only: the FEX project takes no AI-written changes, don't send it there.
+
+- InterruptPending is tested at the entry of what is compiled, at the targets of backward branches and in blocks
+  that end with an indirect jump, not in every guest block (two instructions and a load each, the block split in
+  two, every flag kept alive).
+- The host address made from a guest register is kept for the next accesses through it.
+- Scalar float instructions on a register whose upper bits are zero need no insert (hosts without FEAT_AFP).
+- The parity and auxiliary carry flags die at calls and returns.
+
+diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
+index 594a284..57a43da 100644
+--- a/FEXCore/Source/Interface/Core/Core.cpp
++++ b/FEXCore/Source/Interface/Core/Core.cpp
+@@ -571,6 +571,41 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+     }
+ #endif
+ 
++    // hakuX Plus: the blocks InterruptCheck is for. One in every guest block
++    // cost two instructions and a load each, split the block in two and kept
++    // every flag alive at its start (its exit saves them all): the flag
++    // calculations of a compare whose branch was all that used them stayed.
++    // Any loop passes the target of a backward branch, a call or a jump
++    // through a register or memory: the unit's own entry, those targets, and
++    // the blocks that end with an indirect jump.
++    fextl::set<uint64_t> InterruptBlocks;
++    if (SystemOps) {
++      InterruptBlocks.emplace(GuestRIP);
++      for (const auto& Block : CodeBlocks) {
++        if (!Block.NumInstructions) {
++          continue;
++        }
++        const auto& Last = Block.DecodedInstructions[Block.NumInstructions - 1];
++        if (!Last.TableInfo || !(Last.TableInfo->Flags & (X86Tables::InstFlags::FLAGS_SETS_RIP | X86Tables::InstFlags::FLAGS_BLOCK_END)) ||
++            (Last.TableInfo->Flags & X86Tables::InstFlags::FLAGS_CALL)) {
++          continue;
++        }
++        const bool Relative = (Last.OP >= 0x70 && Last.OP <= 0x7F) || (Last.OP >= 0x80 && Last.OP <= 0x8F) ||
++                              (Last.OP >= 0xE0 && Last.OP <= 0xE3) || Last.OP == 0xE9 || Last.OP == 0xEB;
++        if (Relative && Last.Src[0].IsLiteral()) {
++          uint64_t Target = Last.PC + Last.InstSize + Last.Src[0].Literal();
++          if (!BlockInfo->Is64BitMode) {
++            Target &= 0xFFFFFFFFU;
++          }
++          if (Target <= Last.PC) {
++            InterruptBlocks.emplace(Target);
++          }
++        } else if (Last.OP != 0xC2 && Last.OP != 0xC3) {
++          InterruptBlocks.emplace(Block.Entry);
++        }
++      }
++    }
++
+     for (size_t j = 0; j < CodeBlocks.size(); ++j) {
+       const auto& Block = CodeBlocks[j];
+ 
+@@ -603,11 +638,11 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
+ 
+       const uint64_t InstsInBlock = Block.NumInstructions;
+ 
+-      // haku: in system mode every guest block, multiblock targets included so
+-      // loops are covered, starts by testing InterruptPending. When set, the
+-      // block leaves through the syscall path as SystemOpKind::Interrupt with
+-      // RIP at its first instruction, before anything in it has run.
+-      if (SystemOps && InstsInBlock) {
++      // haku: in system mode a guest block (InterruptBlocks above) starts by
++      // testing InterruptPending. When set, the block leaves through the
++      // syscall path as SystemOpKind::Interrupt with RIP at its first
++      // instruction, before anything in it has run.
++      if (SystemOps && InstsInBlock && InterruptBlocks.contains(Block.Entry)) {
+         Thread->OpDispatcher->InterruptCheck(Block.Entry, GuestRIP);
+       }
+       if (InstsInBlock == 0) {
+diff --git a/FEXCore/Source/Interface/Core/JIT/JITClass.h b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+index 6127a9f..417c331 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JITClass.h
++++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+@@ -337,13 +337,81 @@ private:
+   ARMEmitter::Register GuestHostAddr(ARMEmitter::Register Addr) {
+ #ifndef ARCHITECTURE_arm64ec
+     if (HasGuestMemBase()) {
+-      add(ARMEmitter::Size::i64Bit, REG_MEMADDR, REG_MEMBASE, Addr, ARMEmitter::ExtendedType::UXTW, 0);
++      if (!MemAddrHolds(Addr)) {
++        add(ARMEmitter::Size::i64Bit, REG_MEMADDR, REG_MEMBASE, Addr, ARMEmitter::ExtendedType::UXTW, 0);
++        MemAddrReg = Addr.Idx();
++      }
++      MemAddrFrom = GetCursorAddress<const uint32_t*>();
+       return REG_MEMADDR;
+     }
+ #endif
+     return Addr;
+   }
+ 
++  // hakuX Plus: REG_MEMADDR still holds the address made from a register
++  // (MemAddrReg) when nothing emitted since (from MemAddrFrom on) writes
++  // either, and no label was bound: a run of accesses through one register,
++  // a structure's fields or the stack's, makes its address once. Told from
++  // the instructions themselves; what isn't known counts as a write.
++  uint32_t MemAddrReg {~0U};
++  const uint32_t* MemAddrFrom {};
++
++  static bool MayWriteGPR(uint32_t I, uint32_t R) {
++    const uint32_t Rd = I & 31, Rn = (I >> 5) & 31, Rt2 = (I >> 10) & 31, Rs = (I >> 16) & 31;
++    const uint32_t Group = (I >> 25) & 15;
++    if ((Group & 0b1110) == 0b1010) { // branches and system
++      const bool Branch = (I & 0xFC000000) == 0x14000000 ||   // B
++                          (I & 0xFE000000) == 0x54000000 ||   // B.cond
++                          (I & 0x7C000000) == 0x34000000 ||   // CBZ, CBNZ, TBZ, TBNZ
++                          (I & 0xFFFFFC1F) == 0xD61F0000 ||   // BR
++                          (I & 0xFFFFFC1F) == 0xD65F0000;     // RET
++      return !Branch && ((I & 0xFFF00000) != 0xD5300000 || Rd == R); // MRS its Rt; BL, BLR and the rest: yes
++    }
++    if ((Group & 0b0101) != 0b0100) { // data processing (a vector register of the number counts too)
++      return Rd == R;
++    }
++    const bool Vector = I & (1U << 26);
++    if (((I >> 27) & 7) == 0b101) { // pairs
++      const bool Writeback = I & (1U << 23);
++      const bool Load = (I & (1U << 22)) && !Vector;
++      return (Writeback && Rn == R) || (Load && (Rd == R || Rt2 == R));
++    }
++    if (((I >> 27) & 7) == 0b111) { // one register
++      const bool Unsigned = I & (1U << 24);
++      const bool Register = I & (1U << 21);
++      if (!Unsigned && Register && ((I >> 10) & 3) != 0b10) {
++        return Rd == R || Rs == R || Rn == R; // atomics
++      }
++      const bool Writeback = !Unsigned && !Register && (I & (1U << 10));
++      const bool Load = (I & (3U << 22)) && !Vector;
++      return (Writeback && Rn == R) || (Load && Rd == R);
++    }
++    return Rd == R || Rt2 == R || Rn == R || Rs == R;
++  }
++
++  bool MemAddrHolds(ARMEmitter::Register Addr) {
++    if (MemAddrReg != Addr.Idx()) {
++      return false;
++    }
++    const auto* To = GetCursorAddress<const uint32_t*>();
++    if (To < MemAddrFrom || To - MemAddrFrom > 64) {
++      return false;
++    }
++    for (const auto* I = MemAddrFrom; I < To; ++I) {
++      if (MayWriteGPR(*I, MemAddrReg) || MayWriteGPR(*I, REG_MEMADDR.Idx())) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  template<typename T>
++  [[nodiscard]]
++  bool Bind(T* Label) {
++    MemAddrReg = ~0U;
++    return Emitter::Bind(Label);
++  }
++
+   // Like GuestHostAddr, into Dst (for ops that need two host addresses at once).
+   void GuestHostAddrTo(ARMEmitter::Register Dst, ARMEmitter::Register Addr) {
+ #ifndef ARCHITECTURE_arm64ec
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+index c640271..29dfde3 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp
+@@ -114,6 +114,12 @@ void OpDispatchBuilder::RETOp(OpcodeArgs) {
+   // Store the new stack pointer
+   StoreGPRRegister(X86State::REG_RSP, SP);
+ 
++  // hakuX Plus: no code takes the parity or the auxiliary carry from before
++  // a call or a return (compilers keep no flags across them; assembly that
++  // returns a flag returns C or Z): the last arithmetic before one computed
++  // both for nothing.
++  InvalidatePF_AF();
++
+   // Store the new RIP
+   ExitFunction(NewRIP, BranchHint::Return);
+   BlockSetRIP = true;
+@@ -487,6 +493,7 @@ void OpDispatchBuilder::CALLOp(OpcodeArgs) {
+     // Store the RIP
+     const uint64_t NextRIP = Op->PC + Op->InstSize;
+ 
++    InvalidatePF_AF(); // (as RETOp)
+     ExitRelocatedPC(Op, TargetOffset, BranchHint::Call, ConstantPC, [&]() {
+       auto CallReturnJumpTarget = JumpTargets.find(NextRIP);
+       if (CallReturnJumpTarget != JumpTargets.end() && CallReturnJumpTarget->second.IsEntryPoint) {
+@@ -511,6 +518,7 @@ void OpDispatchBuilder::CALLAbsoluteOp(OpcodeArgs) {
+ 
+   // Store the RIP
+   const uint64_t NextRIP = Op->PC + Op->InstSize;
++  InvalidatePF_AF(); // (as RETOp)
+   ExitFunction(JMPPCOffset, BranchHint::Call, ConstantPC, [&]() {
+     auto CallReturnJumpTarget = JumpTargets.find(NextRIP);
+     if (CallReturnJumpTarget != JumpTargets.end() && CallReturnJumpTarget->second.IsEntryPoint) {
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+index 19f6a3f..ceef66e 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.h
+@@ -1192,6 +1192,9 @@ public:
+       for (auto& Def : RegCache.LastDef) {
+         Def = nullptr;
+       }
++
++      XMMUpperZero = 0;
++      UpperZeroResult = nullptr;
+     }
+ 
+     if (!MMXOnly) {
+@@ -2094,12 +2097,56 @@ private:
+     return LoadGPR(DFIndex);
+   }
+ 
++  // hakuX Plus: the XMM registers known to be zero above their first float
++  // (bits 127:32), from what the current block did: a MOVSS from memory, a
++  // register cleared, the scalar results on top of those. A scalar float
++  // instruction keeps its destination's upper bits; where they are zero, the
++  // ARM scalar instruction leaves the same, without a second one that inserts
++  // its result (hosts without FEAT_AFP).
++  uint32_t XMMUpperZero {};
++  Ref UpperZeroResult {};
++
++  bool IsUpperZero(Ref Value) {
++    if (Value == UpperZeroResult) {
++      return true;
++    }
++    const auto* Header = GetOpHeader(WrapNode(Value));
++    switch (Header->Op) {
++    case OP_LOADREGISTER: {
++      const auto* Op = Header->C<IROp_LoadRegister>();
++      return Op->Class == RegClass::FPR && Op->Reg < 16 && (XMMUpperZero >> Op->Reg & 1);
++    }
++    case OP_LOADMEM: return Header->C<IROp_LoadMem>()->Class == RegClass::FPR && Header->Size == OpSize::i32Bit;
++    case OP_LOADNAMEDVECTORCONSTANT:
++      return Header->C<IROp_LoadNamedVectorConstant>()->Constant == IR::NamedVectorConstant::NAMED_VECTOR_ZERO;
++    case OP_VFADD:
++    case OP_VFSUB:
++    case OP_VFMUL:
++    case OP_VFDIV:
++    case OP_VFSQRT:
++    case OP_FLOAT_FROMGPR_S: return Header->Size == OpSize::i32Bit && !CTX->HostFeatures.SupportsAFP;
++    default: return false;
++    }
++  }
++
++  // Dest's upper bits, zero, stay in Result.
++  void KeepsUpperZero(bool DestUpperZero, Ref Result) {
++    if (DestUpperZero) {
++      UpperZeroResult = Result;
++    }
++  }
++
+   void StoreContext(uint8_t Index, Ref Value) {
+     LOGMAN_THROW_A_FMT(Index < 64, "valid index");
+     LOGMAN_THROW_A_FMT(Value != InvalidNode, "storing valid");
+ 
+     uint64_t Bit = (1ull << (uint64_t)Index);
+ 
++    if (Index >= FPR0Index && Index <= FPR15Index) {
++      const uint32_t XMMBit = 1u << (Index - FPR0Index);
++      XMMUpperZero = IsUpperZero(Value) ? XMMUpperZero | XMMBit : XMMUpperZero & ~XMMBit;
++    }
++
+     RegCache.Value[Index] = Value;
+     RegCache.Cached |= Bit;
+     RegCache.Written |= Bit;
+diff --git a/FEXCore/Source/Interface/Core/OpcodeDispatcher/Vector.cpp b/FEXCore/Source/Interface/Core/OpcodeDispatcher/Vector.cpp
+index 37de3a0..05e0a28 100644
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher/Vector.cpp
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher/Vector.cpp
+@@ -221,7 +221,8 @@ void OpDispatchBuilder::MOVScalarOpImpl(OpcodeArgs, IR::OpSize ElementSize) {
+     // MOVSS/SD xmm1, xmm2
+     Ref Dest = LoadSourceFPR(Op, Op->Dest, Op->Flags);
+     Ref Src = LoadSourceFPR(Op, Op->Src[0], Op->Flags);
+-    auto Result = _VInsElement(OpSize::i128Bit, ElementSize, 0, 0, Dest, Src);
++    Ref Result = _VInsElement(OpSize::i128Bit, ElementSize, 0, 0, Dest, Src);
++    KeepsUpperZero(ElementSize == OpSize::i32Bit && IsUpperZero(Dest), Result);
+     StoreResult_WithAVXInsert(VectorOpType::SSE, RegClass::FPR, Op, Result);
+   } else if (Op->Dest.IsGPR()) {
+     // MOVSS/SD xmm1, mem32/mem64
+@@ -338,8 +339,20 @@ Ref OpDispatchBuilder::VectorScalarInsertALUOpImpl(OpcodeArgs, IROps IROp, IR::O
+   Ref Src1 = LoadSourceFPR_WithOpSize(Op, Src1Op, DstSize, Op->Flags);
+   Ref Src2 = LoadSourceFPR_WithOpSize(Op, Src2Op, SrcSize, Op->Flags, {.AllowUpperGarbage = true});
+ 
++  const bool UpperZero = DstSize == OpSize::i128Bit && ElementSize == OpSize::i32Bit && IsUpperZero(Src1);
++  if (UpperZero && !CTX->HostFeatures.SupportsAFP) {
++    switch (IROp) {
++    case OP_VFADDSCALARINSERT: return _VFAdd(ElementSize, ElementSize, Src1, Src2);
++    case OP_VFSUBSCALARINSERT: return _VFSub(ElementSize, ElementSize, Src1, Src2);
++    case OP_VFMULSCALARINSERT: return _VFMul(ElementSize, ElementSize, Src1, Src2);
++    case OP_VFDIVSCALARINSERT: return _VFDiv(ElementSize, ElementSize, Src1, Src2);
++    default: break;
++    }
++  }
++
+   // If OpSize == ElementSize then it only does the lower scalar op
+   DeriveOp(ALUOp, IROp, _VFAddScalarInsert(DstSize, ElementSize, Src1, Src2, ZeroUpperBits));
++  KeepsUpperZero(UpperZero, ALUOp);
+   return ALUOp;
+ }
+ 
+@@ -366,8 +379,14 @@ Ref OpDispatchBuilder::VectorScalarUnaryInsertALUOpImpl(OpcodeArgs, IROps IROp,
+   Ref Src1 = LoadSourceFPR_WithOpSize(Op, Src1Op, DstSize, Op->Flags);
+   Ref Src2 = LoadSourceFPR_WithOpSize(Op, Src2Op, SrcSize, Op->Flags, {.AllowUpperGarbage = true});
+ 
++  const bool UpperZero = DstSize == OpSize::i128Bit && ElementSize == OpSize::i32Bit && IsUpperZero(Src1);
++  if (UpperZero && IROp == OP_VFSQRTSCALARINSERT && !CTX->HostFeatures.SupportsAFP) {
++    return _VFSqrt(ElementSize, ElementSize, Src2);
++  }
++
+   // If OpSize == ElementSize then it only does the lower scalar op
+   DeriveOp(ALUOp, IROp, _VFSqrtScalarInsert(DstSize, ElementSize, Src1, Src2, ZeroUpperBits));
++  KeepsUpperZero(UpperZero, ALUOp);
+   return ALUOp;
+ }
+ 
+@@ -410,6 +429,12 @@ Ref OpDispatchBuilder::InsertCVTGPR_To_FPRImpl(OpcodeArgs, IR::OpSize DstSize, I
+ 
+   Ref Src1 = LoadSourceFPR_WithOpSize(Op, Src1Op, DstSize, Op->Flags);
+ 
++  // hakuX Plus: a destination already zero above its float (IsUpperZero)
++  if (DstSize == OpSize::i128Bit && DstElementSize == OpSize::i32Bit && !CTX->HostFeatures.SupportsAFP && IsUpperZero(Src1)) {
++    auto Src2 = Src2Op.IsGPR() ? LoadSourceGPR_WithOpSize(Op, Src2Op, GetGPROpSize(), Op->Flags) : LoadSourceGPR(Op, Src2Op, Op->Flags);
++    return _Float_FromGPR_S(DstElementSize, SrcSize, Src2);
++  }
++
+   if (Src2Op.IsGPR()) {
+     // If the source is a GPR then convert directly from the GPR.
+     auto Src2 = LoadSourceGPR_WithOpSize(Op, Src2Op, GetGPROpSize(), Op->Flags);

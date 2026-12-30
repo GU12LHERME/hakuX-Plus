@@ -70,6 +70,95 @@ static void b_sse(void)
     fsink = _mm_cvtss_f32(v[7]);
 }
 
+/* a game's own kind of code: scalar floats of structures through pointers
+ * (bodies moved and tested against planes), and short blocks full of
+ * branches, calls and the stack (a sorted tree walked, a list relinked) */
+typedef struct { float pos[3], vel[3], acc[3], radius, mass, drag; unsigned flags; void *next; } Body;
+typedef struct { float n[3], d; } Plane;
+static Body bodies[256];
+static Plane planes[6];
+static __attribute__((noinline)) float side(const Plane *p, const Body *b)
+{
+    return p->n[0] * b->pos[0] + p->n[1] * b->pos[1] + p->n[2] * b->pos[2] - p->d - b->radius;
+}
+static __attribute__((noinline)) void step(Body *b, float dt)
+{
+    for (int k = 0; k < 3; k++) {
+        b->vel[k] += (b->acc[k] * b->mass - b->vel[k] * b->drag) * dt;
+        b->pos[k] += b->vel[k] * dt;
+    }
+    b->flags = 0;
+    for (int p = 0; p < 6; p++) {
+        if (side(&planes[p], b) > 0.0f) {
+            const float v = b->vel[0] * planes[p].n[0] + b->vel[1] * planes[p].n[1] + b->vel[2] * planes[p].n[2];
+            if (v > 0.0f) for (int k = 0; k < 3; k++) b->vel[k] -= 2.0f * v * planes[p].n[k];
+            b->flags |= 1u << p;
+        }
+    }
+}
+static void b_floats(void)
+{
+    for (int i = 0; i < 256; i++) {
+        Body *b = &bodies[i];
+        for (int k = 0; k < 3; k++) {
+            b->pos[k] = (float)((i * 37 + k * 11) % 90) * 0.1f - 4.5f;
+            b->vel[k] = (float)((i * 13 + k * 7) % 20) * 0.1f - 1.0f;
+            b->acc[k] = k == 1 ? -9.8f : 0.0f;
+        }
+        b->radius = 0.25f; b->mass = 1.0f; b->drag = 0.05f;
+    }
+    for (int p = 0; p < 6; p++) {
+        for (int k = 0; k < 3; k++) planes[p].n[k] = k == p / 2 ? (p & 1 ? -1.0f : 1.0f) : 0.0f;
+        planes[p].d = 5.0f;
+    }
+    for (unsigned t = 0; t < 1500; t++) for (int i = 0; i < 256; i++) step(&bodies[i], 1.0f / 60.0f);
+    fsink = bodies[9].pos[1];
+}
+
+typedef struct Node { unsigned key, hits; struct Node *kid[2], *prev, *next; } Node;
+static Node nodes[4096];
+static __attribute__((noinline)) Node *find(Node *n, unsigned key)
+{
+    while (n) {
+        if (n->key == key) { n->hits++; return n; }
+        n = n->kid[key > n->key];
+    }
+    return 0;
+}
+static __attribute__((noinline)) void front(Node *head, Node *n)
+{
+    if (head->next == n) return;
+    n->prev->next = n->next;
+    if (n->next) n->next->prev = n->prev;
+    n->next = head->next; n->prev = head;
+    if (n->next) n->next->prev = n;
+    head->next = n;
+}
+static Node *build(int lo, int hi)
+{
+    if (lo > hi) return 0;
+    const int m = (lo + hi) / 2;
+    Node *n = &nodes[m];
+    n->key = (unsigned)m * 7; n->hits = 0;
+    n->kid[0] = build(lo, m - 1); n->kid[1] = build(m + 1, hi);
+    return n;
+}
+static void b_branches(void)
+{
+    static Node head;
+    Node *root = build(1, 4095), *last = &head;
+    head.next = 0;
+    for (int i = 1; i < 4096; i++) { last->next = &nodes[i]; nodes[i].prev = last; nodes[i].next = 0; last = &nodes[i]; }
+    unsigned x = 99, n = 0;
+    for (unsigned i = 0; i < 1000000; i++) {
+        x = x * 1664525u + 1013904223u;
+        const unsigned key = (x >> 12) % 28672;
+        Node *f = find(root, key);
+        if (f) { front(&head, f); n += f->hits & 1; } else if (key & 1) n++; else n ^= key;
+    }
+    sink = n;
+}
+
 static void rep_movsd(void *d, const void *s, unsigned n)
 {
     __asm__ volatile("rep movsl" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
@@ -184,6 +273,8 @@ int main(void)
     RUN("calls", b_calls());
     RUN("x87", b_x87());
     RUN("sse", b_sse());
+    RUN("floats", b_floats());
+    RUN("branches", b_branches());
     RUN("copy", b_copy(buf));
     RUN("smallcopy", b_smallcopy(buf));
     RUN("chase", b_chase(buf));
