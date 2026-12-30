@@ -20,3 +20,6 @@ Thumbs.db
 
 # Gradle temp artifacts (profile-out captures handled in root .gitignore)
 app/build.gradle.kts.tmp.*
+
+# hakuX Plus: the public key of its builds (signing/README.md)
+!signing/hakux-plus-public.jks
