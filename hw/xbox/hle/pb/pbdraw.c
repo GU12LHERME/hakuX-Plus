@@ -3744,9 +3744,76 @@ static void attr_set(unsigned a, const float x[4], bool emit_vertex)
     }
 }
 
-/* SET_VERTEX3F / 4F and SET_VERTEX_DATA*: true if m was one. */
+/* The methods that name an attribute (SET_NORMAL3F to SET_WEIGHT4F, 0x1530 to
+ * 0x16CC), as the hardware takes them: the words given, and for the short
+ * ones the rest filled in (hakuX Plus: these went unread, and a program that
+ * draws with them had one colour and one texel for the whole of it). */
+enum { NA_F4, NA_F3, NA_F2, NA_F1, NA_FOG, NA_S2, NA_S4, NA_N3S, NA_UB4 };
+static const struct { uint16_t m; uint8_t words, kind, a; } k_named[] = {
+    { 0x1530, 3, NA_F4, 2 },    /* NORMAL3F */
+    { 0x1540, 2, NA_N3S, 2 },   /* NORMAL3S */
+    { 0x1550, 4, NA_F4, 3 },    /* DIFFUSE_COLOR4F, 3F, 4UB */
+    { 0x1560, 3, NA_F3, 3 },
+    { 0x156C, 1, NA_UB4, 3 },
+    { 0x1570, 4, NA_F4, 4 },    /* SPECULAR_COLOR */
+    { 0x1580, 3, NA_F3, 4 },
+    { 0x158C, 1, NA_UB4, 4 },
+    { 0x1590, 2, NA_F2, 9 }, { 0x1598, 1, NA_S2, 9 }, { 0x15A0, 4, NA_F4, 9 }, { 0x15B0, 2, NA_S4, 9 },
+    { 0x15B8, 2, NA_F2, 10 }, { 0x15C0, 1, NA_S2, 10 }, { 0x15C8, 4, NA_F4, 10 }, { 0x15D8, 2, NA_S4, 10 },
+    { 0x15E0, 2, NA_F2, 11 }, { 0x15E8, 1, NA_S2, 11 }, { 0x15F0, 4, NA_F4, 11 }, { 0x1600, 2, NA_S4, 11 },
+    { 0x1608, 2, NA_F2, 12 }, { 0x1610, 1, NA_S2, 12 }, { 0x1620, 4, NA_F4, 12 }, { 0x1630, 2, NA_S4, 12 },
+    { 0x1698, 1, NA_FOG, 5 },
+    { 0x169C, 1, NA_F1, 1 }, { 0x16A0, 2, NA_F2, 1 }, { 0x16B0, 3, NA_F3, 1 }, { 0x16C0, 4, NA_F4, 1 },
+};
+
+static bool named_attr(uint32_t m, uint32_t v)
+{
+    static uint8_t at[(0x16D0 - 0x1530) / 4];   /* by word: k_named's index + 1 */
+    static bool ready;
+    if (!ready) {
+        ready = true;
+        for (unsigned i = 0; i < ARRAY_SIZE(k_named); i++) {
+            memset(&at[(k_named[i].m - 0x1530) / 4], i + 1, k_named[i].words);
+        }
+    }
+    const unsigned e = at[(m - 0x1530) / 4];
+    if (!e) {
+        return false;
+    }
+    const unsigned a = k_named[e - 1].a, i = (m - k_named[e - 1].m) / 4;
+    const int16_t lo = (int16_t)(v & 0xFFFF), hi = (int16_t)(v >> 16);
+    float x[4], f;
+    memcpy(x, g_pd.cur[a], 16);
+    memcpy(&f, &v, 4);
+    switch (k_named[e - 1].kind) {
+    case NA_F4: memcpy(&x[i], &v, 4); break;
+    case NA_F3: memcpy(&x[i], &v, 4); x[3] = 1.0f; break;
+    case NA_F2: memcpy(&x[i], &v, 4); x[2] = 0.0f; x[3] = 1.0f; break;
+    case NA_F1: x[0] = f; x[1] = x[2] = 0.0f; x[3] = 1.0f; break;
+    case NA_FOG: x[0] = x[1] = x[2] = x[3] = f; break;
+    case NA_S2: x[0] = lo; x[1] = hi; x[2] = 0.0f; x[3] = 1.0f; break;
+    case NA_S4: x[2 * i] = lo; x[2 * i + 1] = hi; break;
+    case NA_N3S:
+        x[2 * i] = MAX(lo / 32767.0f, -1.0f);
+        x[2 * i + 1] = MAX(hi / 32767.0f, -1.0f);
+        break;
+    default:
+        for (unsigned c = 0; c < 4; c++) {
+            x[c] = ((v >> (8 * c)) & 0xFF) / 255.0f;
+        }
+        break;
+    }
+    attr_set(a, x, false);
+    return true;
+}
+
+/* SET_VERTEX3F / 4F, the named attributes and SET_VERTEX_DATA*: true if m
+ * was one. */
 static bool vertex_data(uint32_t m, uint32_t v)
 {
+    if (m >= 0x1530 && m < 0x16D0) {
+        return named_attr(m, v);
+    }
     float x[4];
     unsigned a, comp, last;
     if (m >= NV097_SET_VERTEX3F && m < NV097_SET_VERTEX4F + 16) {
@@ -3943,6 +4010,7 @@ static const bool k_pbd_acts[2048] = {
     [0x09D0 / 4 ... 0x09DC / 4] = true,
     [0x0A50 / 4 ... 0x0A5C / 4] = true,
     [NV097_SET_VERTEX3F / 4 ... (NV097_SET_VERTEX4F + 12) / 4] = true,
+    [0x1530 / 4 ... 0x16CC / 4] = true,         /* k_named */
     [NV097_SET_VERTEX_DATA2F_M / 4 ... (NV097_SET_VERTEX_DATA4F_M + 16 * ATTRS - 4) / 4] = true,
     [NV097_SET_TRANSFORM_PROGRAM / 4 ... (NV097_SET_TRANSFORM_PROGRAM + 0x7C) / 4] = true,
     [NV097_SET_TRANSFORM_CONSTANT / 4 ... (NV097_SET_TRANSFORM_CONSTANT + 0x7C) / 4] = true,
