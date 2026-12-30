@@ -44,6 +44,9 @@ author: someone
 - `aspect: 16:9` shows the game in that shape while the mod is on (`4:3`,
   `16:9` or `stretch`), unless the game's own settings name one: a widescreen
   patch draws 16:9 into a 4:3 picture.
+- `effects: 4:3` (hakuX Plus): the game sizes the effects it lays over the
+  whole picture (a lightning's flash, a fade) for the 4:3 view, and with the
+  patch's wider one they leave the sides without: the core widens them.
 - `[<file>]` starts the patches of an XBE on the disc, by its path there
   (`default.xbe`, `doa2.xbe`, `bin\game.xbe`). Each line is a virtual
   address, a colon and the bytes written there (hex pairs). `old -> new`

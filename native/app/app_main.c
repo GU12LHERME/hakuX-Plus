@@ -40,6 +40,7 @@
 #include <sys/stat.h>
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/prop.h"
+#include "hw/xbox/hle/shader/ff.h"
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -578,6 +579,10 @@ EXPORT int SDL_main(int argc, char *argv[])
         if (!strncmp(argv[i], "sound=", 6)) {
             setenv("NC_APU_DSP", !strcmp(argv[i] + 6, "console") ? "1" : "0", 0);
             setenv("NC_APU_MIX", !strcmp(argv[i] + 6, "max") ? "0" : "1", 0);
+        }
+        /* the game's 16:9 patch leaves its full-screen effects 4:3 wide (ff.h) */
+        if (!strncmp(argv[i], "fill43=", 7)) {
+            g_hle_fill43 = atoi(argv[i] + 7) != 0;
         }
         if (!strncmp(argv[i], "trim=", 5)) {
             nc_present_set_trim(atoi(argv[i] + 5) != 0);

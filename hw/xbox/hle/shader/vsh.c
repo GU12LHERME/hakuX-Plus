@@ -354,6 +354,9 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
         put(&b, HLE_ZNORM_GLSL("oPos.z", "zN"));
     }
     put(&b, "  gl_Position = vec4(ndc * w, %s, w);\n", k->wbuf || k->zfree ? "0.0" : "zN * w");
+    if (k->fill43) {
+        put(&b, HLE_FILL43_GLSL);
+    }
     if (k->zclamp && g_hle_glsl_zclamp) {
         put(&b, HLE_ZCLAMP_GLSL);
     }

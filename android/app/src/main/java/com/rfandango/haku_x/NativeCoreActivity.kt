@@ -277,6 +277,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     args += "scale=${settings.renderScale}"
     /* The picture's shape: auto (the game's), 4:3, 16:9 or stretch. */
     args += "aspect=${settings.aspectRatio}"
+    if (discUri != null && ModRun.fillEffects(this, gameKey())) {
+      args += "fill43=1"
+    }
     /* Anti-aliasing: FXAA over each frame, and how a picture smaller than
      * the screen is scaled up (a larger one is averaged down). */
     args += "fxaa=${if (settings.fxaa) 1 else 0}"

@@ -3834,12 +3834,15 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
      * them instead of clipping the primitive (MechAssault 2's sky, drawn past
      * the far plane, was black): the rasterizer's depth clamp */
     bool zclamp = ds && s->rs[RS_ZENABLE] != 0 && s->zclamp;
+    const bool fill43 = g_hle_fill43 && c->prim >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && !s->rs[RS_ZWRITEENABLE] && s->rs[RS_ALPHABLENDENABLE];
     if (prog) {
+        k.vk.fill43 = fill43;
         k.vk.wbuf = wbuf;
         k.vk.zfree = !ds || s->rs[RS_ZENABLE] == 0;
         k.vk.zclamp = zclamp;
     } else {
         k.vs.wbuf = wbuf;
+        k.vs.fill43 = fill43;
         k.vs.zclamp = zclamp;
     }
     if (s->psh) {

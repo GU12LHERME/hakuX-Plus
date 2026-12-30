@@ -20,6 +20,8 @@ data class ModInfo(
   val refresh: Int = 0,
   /** The picture's shape its patches need (the aspect setting's values), or null: it says none. */
   val aspect: String? = null,
+  /** Its 16:9 leaves the game's full-screen effects as wide as the 4:3 picture: the core widens them. */
+  val fillEffects: Boolean = false,
 )
 
 /** A cheat (mods/README.md): its name, note, once, and its code lines as written. */
@@ -107,6 +109,7 @@ object ModCatalog {
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,
       aspect = fields["aspect"]?.lowercase(Locale.ROOT)?.takeIf { it in ASPECTS },
+      fillEffects = fields["effects"] == "4:3",
     )
   }
 
@@ -242,6 +245,13 @@ object ModRun {
     if (!ModCatalog.has(context, gameKey)) return null
     val choices = ModChoices(context, gameKey)
     return ModCatalog.load(context, gameKey).mods.lastOrNull { it.aspect != null && choices.mod(it.id) }?.aspect
+  }
+
+  /** A mod that is on needs the game's full-screen effects widened (ModInfo.fillEffects). */
+  fun fillEffects(context: Context, gameKey: String): Boolean {
+    if (!ModCatalog.has(context, gameKey)) return false
+    val choices = ModChoices(context, gameKey)
+    return ModCatalog.load(context, gameKey).mods.any { it.fillEffects && choices.mod(it.id) }
   }
 
   /** The manifest written (null: the game has none), and the run's cheats. */
