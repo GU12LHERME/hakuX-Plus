@@ -43,7 +43,7 @@ def run(name, iso, seconds=20):
     time.sleep(seconds)
     picture()
     print(sh("ps -A -o PID,RSS,PCPU,NAME | grep hakux"))
-    print(sh("logcat -d -v brief | grep -E 'hakuX|hakux|libc  |DEBUG|vulkan|AndroidRuntime' | cut -c1-260 | head -150"))
+    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | head -45"))
 
 
 def main():

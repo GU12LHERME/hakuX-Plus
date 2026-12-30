@@ -1320,6 +1320,30 @@ static void cpuid(NcFrame *f)
     nc_frame_set_gpr(f, NC_EDX, d);
 }
 
+/*
+ * RDMSR and WRMSR (ring 0, as titles run): the registers a Pentium III has
+ * that a program sets up memory types with, kept as written and read back.
+ * nxdk's start-up edits the PAT (0x277); the mapping's types have no meaning
+ * here. Others read 0.
+ */
+static void msr(NcFrame *f, bool write)
+{
+    static uint64_t pat = 0x0007010600070106ull; /* the reset value: WB WT UC- UC, twice */
+    static uint64_t mtrr[16], mtrr_def = 0xC00;  /* 0x200-0x20F; 0x2FF: MTRRs on, UC by default */
+    const uint32_t r = nc_frame_gpr(f, NC_ECX);
+    uint64_t *reg = r == 0x277 ? &pat : r >= 0x200 && r < 0x210 ? &mtrr[r - 0x200] : r == 0x2FF ? &mtrr_def : NULL;
+    if (write) {
+        const uint64_t v = ((uint64_t)nc_frame_gpr(f, NC_EDX) << 32) | nc_frame_gpr(f, NC_EAX);
+        if (reg) {
+            *reg = v;
+        }
+        return;
+    }
+    const uint64_t v = reg ? *reg : r == 0xFE ? 0x508 : 0; /* MTRRCAP: 8 variable, fixed, WC */
+    nc_frame_set_gpr(f, NC_EAX, (uint32_t)v);
+    nc_frame_set_gpr(f, NC_EDX, (uint32_t)(v >> 32));
+}
+
 /* IN/OUT: E4/E5/E6/E7 imm8, EC/ED/EE/EF DX; a 66 prefix makes the
  * doubleword forms 16-bit. */
 static void port_io(NcFrame *f, const uint8_t *insn, unsigned size, bool out)
@@ -1620,6 +1644,11 @@ static bool sysop(void *opaque, NcFrame *f, enum NcSysOp op, unsigned size)
         break;
     case NC_SYSOP_CPUID:
         cpuid(f);
+        nc_frame_set_eip(f, eip + size);
+        break;
+    case NC_SYSOP_RDMSR:
+    case NC_SYSOP_WRMSR:
+        msr(f, op == NC_SYSOP_WRMSR);
         nc_frame_set_eip(f, eip + size);
         break;
     case NC_SYSOP_IN:
