@@ -134,6 +134,8 @@ while time.time() < end:
     print(sh("logcat -d | grep -E 'hakuX' | grep -vE 'HANG|per s|kicks|-imports|-stats|ff3d' | tail -8 | cut -c32-330"))
     print(sh("logcat -d | grep -E 'native-dbg' | tail -4 | cut -c32-400"))
     print(sh("logcat -d | grep -E 'DEBUG|libc ' | tail -25 | cut -c1-200"))
+if os.environ.get("ONLY"):              # a few suites: what the renderer said
+    print(sh("logcat -d | grep -E 'hakuX-hle-(pb|back|front|pipe)' | grep -vE 'per s|kicks|not reached|HANG' | cut -c1-260 | tail -150"))
 print(sh("logcat -d | grep hakuX | grep -iE 'unsupported|unknown|not ' | cut -c30-260 | sort | uniq -c | sort -rn | head -40"))
 os.makedirs(out, exist_ok=True)
 sh(f"cd {E} && tar cf /data/local/tmp/r.tar --exclude='*.bin' --exclude='*.raw' .")

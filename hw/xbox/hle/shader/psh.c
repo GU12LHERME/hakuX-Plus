@@ -271,26 +271,6 @@ static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d
     put(b, "  }\n");
 }
 
-/* The colour key, and D3DTSS_ALPHAKILL: a fetched texel with alpha 0 discards the fragment. A
- * shadow-buffer stage's result is its alpha too: projected shadow receivers
- * (PGR2's car shadow) draw only where the compare passed. */
-static void alpha_kill(Buf *b, const HlePshKey *k, unsigned s, unsigned m)
-{
-    const unsigned op = (k->ckey_op >> (2 * s)) & 3;
-    if (op && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU && m != HLE_PST_CLIPPLANE &&
-        m != HLE_PST_DOTPRODUCT) {
-        const uint32_t mask = (k->ckey_x >> s) & 1 ? 0x00FFFFFFu : 0xFFFFFFFFu;
-        put(b, "  if ((packUnorm4x8(t%u.bgra) & 0x%08xu) == 0x%08xu) %s;\n", s, mask, k->ckey[s] & mask,
-            op == 3 ? "discard" : op == 2 ? (s == 0 ? "t0 = vec4(0.0)" : s == 1 ? "t1 = vec4(0.0)" :
-                                             s == 2 ? "t2 = vec4(0.0)" : "t3 = vec4(0.0)") :
-            s == 0 ? "t0.a = 0.0" : s == 1 ? "t1.a = 0.0" : s == 2 ? "t2.a = 0.0" : "t3.a = 0.0");
-    }
-    if (((k->alpha_kill >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
-        m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
-        put(b, "  if (t%u.a == 0.0) discard;\n", s);
-    }
-}
-
 /* Stage in's texel as the bytes its memory holds: signed ones back to them */
 static const char *raw_in(const HlePshKey *k, unsigned in, char s[64])
 {
@@ -301,6 +281,27 @@ static const char *raw_in(const HlePshKey *k, unsigned in, char s[64])
         snprintf(s, 64, "t%u", in);
     }
     return s;
+}
+
+/* The colour key, and D3DTSS_ALPHAKILL: a fetched texel with alpha 0 discards the fragment. A
+ * shadow-buffer stage's result is its alpha too: projected shadow receivers
+ * (PGR2's car shadow) draw only where the compare passed. */
+static void alpha_kill(Buf *b, const HlePshKey *k, unsigned s, unsigned m)
+{
+    const unsigned op = (k->ckey_op >> (2 * s)) & 3;
+    if (op && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU && m != HLE_PST_CLIPPLANE &&
+        m != HLE_PST_DOTPRODUCT) {
+        const uint32_t mask = (k->ckey_x >> s) & 1 ? 0x00FFFFFFu : 0xFFFFFFFFu;
+        char raw[64];
+        put(b, "  if ((packUnorm4x8(%s.bgra) & 0x%08xu) == 0x%08xu) %s;\n", raw_in(k, s, raw), mask, k->ckey[s] & mask,
+            op == 3 ? "discard" : op == 2 ? (s == 0 ? "t0 = vec4(0.0)" : s == 1 ? "t1 = vec4(0.0)" :
+                                             s == 2 ? "t2 = vec4(0.0)" : "t3 = vec4(0.0)") :
+            s == 0 ? "t0.a = 0.0" : s == 1 ? "t1.a = 0.0" : s == 2 ? "t2.a = 0.0" : "t3.a = 0.0");
+    }
+    if (((k->alpha_kill >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
+        m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
+        put(b, "  if (t%u.a == 0.0) discard;\n", s);
+    }
 }
 
 size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsupported)

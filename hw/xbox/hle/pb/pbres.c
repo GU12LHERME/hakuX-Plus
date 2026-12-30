@@ -281,8 +281,10 @@ static bool tex_desc(const uint32_t h5[5], HleResDesc *dp, HleResInfo *rip)
     return true;
 }
 
-/* hakuX Plus: the components of format fmt a sign applies to (SET_TEXTURE_FILTER's
- * order: alpha the lowest, red, green, blue), 0 for a format without signs here */
+/* hakuX Plus: the components a sign applies to (SET_TEXTURE_FILTER's order:
+ * alpha the lowest, red, green, blue) in format fmt's texels as sign_expand
+ * reads them: all, the ones the format hasn't (0xFF: -1 / 127) too; 0 for a
+ * format without signs here */
 static unsigned sign_comps(uint32_t fmt)
 {
     switch (fmt) {
@@ -291,13 +293,11 @@ static unsigned sign_comps(uint32_t fmt)
     case HLE_XFMT_A1R5G5B5: case HLE_XFMT_LIN_A1R5G5B5: case HLE_XFMT_A4R4G4B4: case HLE_XFMT_LIN_A4R4G4B4:
     case HLE_XFMT_G8B8: case HLE_XFMT_LIN_G8B8: case HLE_XFMT_R8B8: case HLE_XFMT_LIN_R8B8:
     case HLE_XFMT_A8L8: case HLE_XFMT_LIN_A8L8: case HLE_XFMT_AL8: case HLE_XFMT_LIN_AL8:
-        return 15;
     case HLE_XFMT_X8R8G8B8: case HLE_XFMT_LIN_X8R8G8B8: case HLE_XFMT_X1R5G5B5: case HLE_XFMT_LIN_X1R5G5B5:
     case HLE_XFMT_R5G6B5: case HLE_XFMT_LIN_R5G6B5: case HLE_XFMT_R6G5B5: case HLE_XFMT_LIN_R6G5B5:
-    case HLE_XFMT_L8: case HLE_XFMT_LIN_L8:
-        return 14;
+    case HLE_XFMT_L8: case HLE_XFMT_LIN_L8: case HLE_XFMT_A8: case HLE_XFMT_LIN_A8:
     case HLE_XFMT_L16: case HLE_XFMT_LIN_L16:
-        return 12;
+        return 15;
     default:
         return 0;
     }
@@ -399,6 +399,9 @@ static void sign_expand(uint32_t fmt, unsigned signs, const uint8_t *s, size_t n
             /* fall through */
         case HLE_XFMT_L8: case HLE_XFMT_LIN_L8:
             c[0] = c[1] = c[2] = s[0];
+            break;
+        case HLE_XFMT_A8: case HLE_XFMT_LIN_A8:
+            c[3] = s[0];
             break;
         default:                                        /* L16 */
             c[1] = s[1]; c[2] = s[0];

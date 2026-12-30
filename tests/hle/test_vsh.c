@@ -51,7 +51,7 @@ static void test_program(void)
     HT_CHECK(strstr(buf, "oPos.z = m.z;") != NULL);
     HT_CHECK(strstr(buf, "mulz(oPos.xyzz, c[58].xyzz)") != NULL);   /* R12 reads oPos */
     HT_CHECK(strstr(buf, "oFog.x = i.x;") != NULL);     /* the mask's first component */
-    HT_CHECK(strstr(buf, "== 0x7F800000u ? 1.0e36 : oFog.x;") != NULL);
+    HT_CHECK(strstr(buf, "== 0x7F800000u ? 1.0e36 : clamp(oFog.x, -1.0e20, 1.0e20);") != NULL);
     HT_CHECK(strstr(buf, "A0 = int(floor(m.x + 1.0 / 1024.0));") != NULL);
     HT_CHECK(strstr(buf, "c[clamp(A0 + 121, 0, 191)].zwww") != NULL);
     HT_CHECK(strstr(buf, "-c[clamp(A0 + 121, 0, 191)].xyyy") != NULL);

@@ -335,7 +335,7 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
     if (fogw) {
         /* an infinite or NaN distance: one past any other, psh.c's factor
          * for it (by its bits: isnan is the compiler's to drop) */
-        put(&b, "  vFog = (floatBitsToUint(oFog.x) & 0x7F800000u) == 0x7F800000u ? 1.0e36 : oFog.x;\n");
+        put(&b, "  vFog = (floatBitsToUint(oFog.x) & 0x7F800000u) == 0x7F800000u ? 1.0e36 : clamp(oFog.x, -1.0e20, 1.0e20);\n");
     } else {
         put(&b, "  vFog = %s;\n", k->fog_table ? "carry.x" : "1.0");
     }

@@ -345,6 +345,7 @@ static void coh_pend_wait(uint32_t pa, uint32_t len);
 static void coh_pend_wait_inplace(uint32_t pa, uint32_t len);
 static void coh_wait(uint64_t v);
 static uint64_t coh_land(PbObj *o);
+static void tgt_mark(uint32_t pa, uint32_t len);
 static void coh_serve(void);
 static void coh_shown(PbObj *o);
 static bool coh_display_over(uint32_t pa, uint32_t len);
@@ -787,6 +788,9 @@ static uint32_t object(uint32_t pa, uint32_t xfmt, uint32_t pitch, uint32_t w, u
     o->d.levels = 1;
     o->d.faces = 1;
     uint32_t olen;
+    if (coh_len(o, &olen)) {
+        tgt_mark(pa, olen);
+    }
     o->display = coh_len(o, &olen) && coh_display_over(pa, olen);  /* a frame buffer's memory */
     o->shown_seq = o->display ? g_coh_shows : 0;
     HleCmdObj *c = begin(HLE_OP_OBJ_CREATE, sizeof(*c));
@@ -3097,6 +3101,20 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
     if (best) {
         rt_cpu_sync(best->id);
     }
+    /* hakuX Plus: a linear target's rows read at another pitch, or as texels
+     * of another size: not its image but the bytes, which land first */
+    uint32_t blen;
+    if (best && fi && (fi->flags & HLE_FI_LIN) && !want_depth && !dxt && best->d.pitch && coh_managed(best, &blen) &&
+        (best->d.pitch != R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16 || hle_fmt_info(best->d.xfmt)->bpp != fi->bpp)) {
+        if (best->written > best->synced) {
+            coh_land(best);
+            coh_wait(best->land_last > hle_tl_completed() ? best->land_last : 0);
+            coh_adopt();
+        }
+        if (best->written <= best->synced) {
+            best = NULL;
+        }
+    }
     if (fi && (fi->flags & HLE_FI_LIN) && !want_depth && !dxt && (!best || best->d.pitch)) {
         const uint32_t rect = R(NV097_SET_TEXTURE_IMAGE_RECT + b);
         const uint32_t part = target_part(pa, code, fi, R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16,
@@ -3945,6 +3963,51 @@ static bool vb_realign(HleCmdDraw *d, unsigned b, const uint8_t *src, uint32_t f
     return true;
 }
 
+/* hakuX Plus: vertices in the memory of colour targets (a title that renders
+ * into the arrays it draws from: nxdk_pgraph_tests Surface as vertex array):
+ * the images the GPU drew there land first. The pages targets were ever made
+ * over, a bit each, keep every other draw from looking further. */
+static uint64_t g_tgt_page[128 * 256 / 64];
+
+static void tgt_mark(uint32_t pa, uint32_t len)
+{
+    for (uint32_t p = pa >> 12; len && p <= (pa + len - 1) >> 12 && p < 64 * ARRAY_SIZE(g_tgt_page); p++) {
+        g_tgt_page[p / 64] |= 1ull << (p & 63);
+    }
+}
+
+static void vertices_land(uint32_t from, uint32_t len)
+{
+    bool hit = false;
+    for (uint32_t p = from >> 12; !hit && len && p <= (from + len - 1) >> 12 && p < 64 * ARRAY_SIZE(g_tgt_page); p++) {
+        hit = g_tgt_page[p / 64] >> (p & 63) & 1;
+    }
+    if (!hit) {
+        return;
+    }
+    coh_adopt();
+    const uint64_t done = hle_tl_completed();
+    uint64_t v = 0;
+    uint32_t olen;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        PbObj *o = &g_pd.objs[i];
+        if (o->d.pa >= from + len || !coh_len(o, &olen) || o->d.pa + olen <= from || obj_superseded(o)) {
+            continue;
+        }
+        v = MAX(v, coh_land(o));
+        v = o->land_last > done ? MAX(v, o->land_last) : v;
+    }
+    for (unsigned i = 0; i < WB_NOTES; i++) {
+        if (g_wbn[i].v > done && g_wbn[i].pa < from + len && from < g_wbn[i].pa + g_wbn[i].len) {
+            v = MAX(v, g_wbn[i].v);
+        }
+    }
+    if (v) {
+        coh_wait(v);
+        coh_adopt();
+    }
+}
+
 /* The vertex arrays the indices reach, read in place or copied to the
  * arena, the indices converted for the primitive and rebased. */
 static void draw_arrays(void)
@@ -3995,6 +4058,10 @@ static void draw_arrays(void)
         }
         end[b] = MAX(end[b], pa - base[b] + attr_bytes(fmt));
         d.attr[a] = (fmt & 0xFF) | b << 8 | (pa - base[b]) << 16;
+    }
+    for (unsigned b = 0; b < d.nbind; b++) {
+        const uint32_t st = d.bind_stride[b];
+        vertices_land(base[b] + (st ? lo * st : 0), st ? (hi - lo) * st + MAX(end[b], 1u) : end[b]);
     }
     for (unsigned b = 0; b < d.nbind; b++) {
         uint32_t st = d.bind_stride[b];
