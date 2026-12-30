@@ -63,6 +63,10 @@ for s, l in sorted(suites.items(), key=lambda x: -sum(t > FAIL for t, _ in x[1])
     bad = sorted((x for x in l if x[0] > FAIL), reverse=True)
     if bad:
         print(f"{s:40s} {len(l) - len(bad):4d}/{len(l):<4d}  " + ", ".join(f"{k.split('/')[1]} {t:g}" for t, k in bad[:6]))
+for s, l in sorted(suites.items()):         # every picture that isn't the console's, to look up
+    bad = sorted((x for x in l if x[0] > FAIL), reverse=True)
+    if bad:
+        print(f"ALL {s}: " + " ".join(f"{k.split('/')[1]}={t:g}" for t, k in bad))
 if before:
     better = {k: (before[k][1], v[1]) for k, v in table.items() if k in before and v[1] < before[k][1] - 0.1}
     worse = {k: (before[k][1], v[1]) for k, v in table.items() if k in before and v[1] > before[k][1] + 0.1}
