@@ -272,6 +272,7 @@ static struct {
         uint32_t consts[HLE_VSH_CONSTANTS][4];
         float cur[ATTRS][4];
     } fogc;
+    float psize;                        /* the last program draw's point size (0: its oPts) */
     float *imm;
     uint32_t nimm;
     uint32_t *inl;
@@ -2107,7 +2108,7 @@ static void ff_consts(float (*c)[4])
     regs_f(&c[HLE_FFHW_C_AMBIENT][3], 0x03B4, 1);
     regs_f(c[HLE_FFHW_C_EMISSION], 0x03A8, 3);
     regs_f(c[HLE_FFHW_C_PARAMS], 0x09E0, 3);
-    c[HLE_FFHW_C_PARAMS][3] = (R(0x043C) & 0x1FF) / 8.0f;
+    c[HLE_FFHW_C_PARAMS][3] = MIN(R(0x043C), 0x1FFu) / 8.0f;
     regs_f(c[HLE_FFHW_C_POINT], 0x0A30, 8);
     for (unsigned i = 0; i < 8; i++) {
         float (*l)[4] = &c[HLE_FFHW_C_LIGHTS + HLE_FFHW_LIGHT_VEC4 * i];
@@ -3475,6 +3476,13 @@ static void emit(HleCmdDraw *d)
         }
     }
     const bool ff = (R(NV097_SET_TRANSFORM_EXECUTION_MODE) & 3) != 2;
+    /* a program's points are SET_POINT_SIZE's without the point parameters,
+     * whatever its oPts (a console's pictures: Point size, Point params) */
+    const float psize = !ff && !(R(0x0318) & 1) ? MIN(R(0x043C), 0x1FFu) / 8.0f : 0.0f;
+    if (!ff && psize != g_pd.psize) {
+        g_pd.psize = psize;
+        g_pd.cgen++;
+    }
     uint8_t *cb;
     uint32_t c_off;
     /* a draw whose constants and current attributes are the last one's, in
@@ -3498,7 +3506,7 @@ static void emit(HleCmdDraw *d)
             memcpy(cb, g_pd.consts, sizeof(g_pd.consts));
         }
         memcpy(cb + sizeof(g_pd.consts), g_pd.cur, sizeof(g_pd.cur));
-        const float carry[4] = { g_pd.fogc.value, 0.0f, 0.0f, 1.0f };
+        const float carry[4] = { g_pd.fogc.value, psize, 0.0f, 1.0f };
         memcpy(cb + sizeof(g_pd.consts) + sizeof(g_pd.cur), carry, sizeof(carry));
         g_pd.blk_ok = true;
         g_pd.blk_ff = ff;

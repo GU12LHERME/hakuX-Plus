@@ -61,7 +61,8 @@ enum {
      * + 8 for a linear one. Depth in one float, over its format's range:
      * 24 bits, 16 bits, F16, F24; four halves (D3DTSS_COLORSIGN) */
     HLE_XFMT_X_D24 = 0xE0, HLE_XFMT_X_D16 = 0xE1, HLE_XFMT_X_F16 = 0xE2, HLE_XFMT_X_F24 = 0xE3,
-    HLE_XFMT_X_SIGNED = 0xE4, HLE_XFMT_X_LIN = 8,
+    HLE_XFMT_X_SIGNED = 0xE4, HLE_XFMT_X_V16U16 = 0xE5,     /* two 16-bit halves, signed */
+    HLE_XFMT_X_LIN = 8,
     HLE_XFMT_R5G5B5A1 = 0x38, HLE_XFMT_R4G4B4A4 = 0x39, HLE_XFMT_A8B8G8R8 = 0x3A,
     HLE_XFMT_B8G8R8A8 = 0x3B, HLE_XFMT_R8G8B8A8 = 0x3C,
     HLE_XFMT_LIN_R5G5B5A1 = 0x3D, HLE_XFMT_LIN_R4G4B4A4 = 0x3E,

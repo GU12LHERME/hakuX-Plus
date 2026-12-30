@@ -292,7 +292,8 @@ static bool tex_format(uint32_t x, TexFmt *o)
         o->fmt = VK_FORMAT_R8G8_UNORM; o->sw = m; return true;
     }
     /* 16-bit luminance is read as two bytes (the high one green, the low one
-     * blue, the others 1), YB16YA16 as red and green: the hardware's (xemu) */
+     * blue, the others 1); YB16YA16 filtered as its two halves, then read as
+     * A8R8G8B8's four bytes (psh.c halves): the hardware's */
     case HLE_XFMT_L16: case HLE_XFMT_LIN_L16: {
         VkComponentMapping m = SW(ONE, G, R, ONE);
         o->fmt = VK_FORMAT_R8G8_UNORM; o->sw = m; return true;
@@ -309,6 +310,13 @@ static bool tex_format(uint32_t x, TexFmt *o)
         o->fmt = VK_FORMAT_R32_SFLOAT; return true;
     case HLE_XFMT_X_SIGNED: case HLE_XFMT_X_SIGNED | HLE_XFMT_X_LIN:
         o->fmt = VK_FORMAT_R16G16B16A16_SFLOAT; return true;
+    case HLE_XFMT_X_V16U16: case HLE_XFMT_X_V16U16 | HLE_XFMT_X_LIN: {
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(g_hvk.phys, VK_FORMAT_R16G16_SNORM, &fp);
+        o->fmt = fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT ?
+                 VK_FORMAT_R16G16_SNORM : VK_FORMAT_R16G16_SFLOAT;
+        return o->fmt == VK_FORMAT_R16G16_SNORM;
+    }
     case HLE_XFMT_DXT1: o->fmt = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT3: o->fmt = VK_FORMAT_BC2_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT5: o->fmt = VK_FORMAT_BC3_UNORM_BLOCK; return true;
@@ -2229,10 +2237,12 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
             VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_VERTEX_INPUT_EXT,
             VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE,
             VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE,  /* strip batches (batch.c) */
+            VK_DYNAMIC_STATE_LINE_WIDTH,                /* (last: g_hvk.caps.wide_lines) */
         };
         VkPipelineDynamicStateCreateInfo dy = {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .dynamicStateCount = ARRAY_SIZE(dyn), .pDynamicStates = dyn };
+            .dynamicStateCount = ARRAY_SIZE(dyn) - !g_hvk.caps.wide_lines,
+            .pDynamicStates = dyn };
         /* no dynamic vertex input: the key's layout, the strides dynamic
          * (k->vi is only there then: the key ends before it, g_key_bytes) */
         VkVertexInputBindingDescription vb[HLE_DRAW_MAX_BIND];
@@ -2259,7 +2269,7 @@ static HlePbResult pipeline_build(const void *key, const uint32_t *tok, uint32_t
         /* no extended dynamic state: the key's (k->ds, there only then) */
         if (!g_hvk.caps.eds1 || !g_hvk.caps.eds2) {
             uint32_t n = 0;
-            for (size_t i = 0; i < ARRAY_SIZE(dyn); i++) {
+            for (uint32_t i = 0; i < dy.dynamicStateCount; i++) {
                 if (dyn_kept(dyn[i])) {
                     dyn[n++] = dyn[i];
                 }
@@ -3305,7 +3315,7 @@ static struct {
     HleFfPush pc;
     uint32_t cull, ff, topo, zt, zw, zop, bias_en, stn, sop[4], smask, swmask, sref;
     uint32_t sraw[4];               /* the registers sop was translated from */
-    float bias[2], bc[4];
+    float bias[2], bc[4], lwidth;
     bool bc_lost;                   /* a pipeline without colour zeroed the driver's
                                        blend constants (HLE_QUIRK_BLEND_CONST_RESET) */
     uint32_t nbd, nad;
@@ -3612,9 +3622,14 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             k.pk.alpha_kill |= (c->tex[st] && s->tss[st][TSS_ALPHAKILL] != 0) << st;
             const uint32_t ckop = s->tss[st][TSS_COLORKEYOP] & 3;
             const uint32_t sign = c->tex[st] ? s->tss[st][TSS_COLORSIGN] >> 28 : 0;
-            const HleVkTex *st_tex = sign ? tex_find(c->tex[st]) : NULL;
-            if (st_tex && (st_tex->xfmt & ~(uint32_t)HLE_XFMT_X_LIN) == HLE_XFMT_X_SIGNED) {
+            const HleVkTex *st_tex = c->tex[st] ? tex_find(c->tex[st]) : NULL;
+            const uint32_t st_f = st_tex ? st_tex->xfmt : 0;
+            if (sign && (st_f == HLE_XFMT_X_SIGNED || st_f == (HLE_XFMT_X_SIGNED | HLE_XFMT_X_LIN))) {
                 k.pk.signs |= sign << 4 * st;
+            } else if (st_f == HLE_XFMT_V16U16 || st_f == HLE_XFMT_LIN_V16U16) {
+                k.pk.halves |= 1u << st;
+            } else if (st_f == HLE_XFMT_X_V16U16 || st_f == (HLE_XFMT_X_V16U16 | HLE_XFMT_X_LIN)) {
+                k.pk.halves |= 0x11u << st;
             }
             const HleVkTex *kt = c->tex[st] && ckop ? tex_find(c->tex[st]) : NULL;
             if (kt) {
@@ -4195,6 +4210,18 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         if (!g_rec.valid || memcmp(g_rec.bias, bv, sizeof(bv))) {
             memcpy(g_rec.bias, bv, sizeof(bv));
             T.vkCmdSetDepthBias(cb, bv[0], 0.0f, bv[1]);
+            g_dr.emits[EM_DYN]++;
+        }
+    }
+    /* a line's width, at the target's scale: one of a pixel was a third of
+     * one at 3x (a pipeline has it dynamic whatever its primitives) */
+    if (g_hvk.caps.wide_lines) {
+        const bool line = c->prim == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || c->prim == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
+        const float *lr = g_hvk.props.limits.lineWidthRange;
+        const float lw = line ? MAX(s->lwidth, 8u) / 8.0f * (float)rs : g_rec.valid ? g_rec.lwidth : 1.0f;
+        const float w = MIN(MAX(lw, lr[0]), lr[1]);
+        if (REC_CHANGED(lwidth, w)) {
+            T.vkCmdSetLineWidth(cb, w);
             g_dr.emits[EM_DYN]++;
         }
     }

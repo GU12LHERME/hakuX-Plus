@@ -400,6 +400,11 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             "vec4 raws(vec4 c, bvec4 s) {\n"
             "  return mix(c, mix(c * 127.0, c * 127.0 + 256.0, lessThan(c, vec4(0.0))) / 255.0, s);\n"
             "}\n"
+            /* YB16YA16's filtered halves (over m) as A8R8G8B8's bytes */
+            "vec4 halves(vec2 h, float m) {\n"
+            "  uvec2 v = uvec2(ivec2(floor(h * m + 0.5))) & 0xFFFFu;\n"
+            "  return vec4(uvec4(v.y & 255u, v.x >> 8, v.x & 255u, v.y >> 8)) / 255.0;\n"
+            "}\n"
             "void main() {\n"
             "  vec4 v0 = vDiffuse, v1 = vSpecular;\n"
             "%s"
@@ -611,6 +616,10 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             put(&b, "  vec4 t%u = samp(%uu, nvproj(vTex%u).xy); /* mode %u */\n",
                 s, s, s, m);
             break;
+        }
+        if (((k->halves >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
+            m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
+            put(&b, "  t%u = halves(t%u.rg, %s);\n", s, s, (k->halves >> (s + 4)) & 1 ? "32767.0" : "65535.0");
         }
         alpha_kill(&b, k, s, m);
     }

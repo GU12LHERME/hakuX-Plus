@@ -280,8 +280,6 @@ static unsigned sign_comps(uint32_t fmt)
         return 14;
     case HLE_XFMT_L16: case HLE_XFMT_LIN_L16:
         return 12;
-    case HLE_XFMT_V16U16: case HLE_XFMT_LIN_V16U16:
-        return 6;
     default:
         return 0;
     }
@@ -301,7 +299,7 @@ static uint16_t to_half(float v)
 }
 
 /* n linear texels of fmt as four halves (R, G, B, A), the components signs
- * names as two's complement (127, 32767: 1), so that the sampler filters them
+ * names as two's complement (127: 1), so that the sampler filters them
  * as the NV2A does, through 0 and not through the far end of the range */
 static void sign_expand(uint32_t fmt, unsigned signs, const uint8_t *s, size_t n, uint16_t *out)
 {
@@ -317,16 +315,6 @@ static void sign_expand(uint32_t fmt, unsigned signs, const uint8_t *s, size_t n
     const bool r = signs & 2, g = signs & 4, b = signs & 8, a = signs & 1;
     const uint8_t bpp = hle_fmt_info(fmt)->bpp / 8;
     for (size_t i = 0; i < n; i++, s += bpp, out += 4) {
-        if (fmt == HLE_XFMT_V16U16 || fmt == HLE_XFMT_LIN_V16U16) {
-            uint16_t v[2];
-            memcpy(v, s, 4);
-            for (unsigned c = 0; c < 2; c++) {
-                out[c] = to_half((c ? g : r) ? MAX((int16_t)v[c] / 32767.0f, -1.0f) : v[c] / 65535.0f);
-            }
-            out[2] = 0;
-            out[3] = 0x3C00;
-            continue;
-        }
         uint8_t c[4] = { 255, 255, 255, 255 };          /* r, g, b, a */
         uint16_t v = s[0];
         if (bpp >= 2) {
@@ -486,6 +474,8 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                 (lin ? HLE_XFMT_X_LIN : 0);
         rot = 0;
         x4444 = false;
+    } else if (signs && (d.fmt == HLE_XFMT_V16U16 || d.fmt == HLE_XFMT_LIN_V16U16)) {
+        oxfmt = HLE_XFMT_X_V16U16 | (lin ? HLE_XFMT_X_LIN : 0);     /* the same texels, SNORM */
     }
     const HleFmtInfo *ofi = hle_fmt_info(oxfmt);
     uint32_t faces = d.kind == HLE_RK_CUBE ? 6 : 1, levels = MAX(ri.levels, 1u), total = 0;

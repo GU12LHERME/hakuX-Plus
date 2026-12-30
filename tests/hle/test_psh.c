@@ -272,6 +272,35 @@ static void test_bumpenv(void)
     HT_CHECK(strstr(buf, "t2.rgb *= clamp(l.x * t1.r + l.y, 0.0, 1.0);") != NULL);
 }
 
+/* signed components, YB16YA16's halves, every dot mapping, a fog of each kind */
+static void test_signs(void)
+{
+    uint32_t rs[HLE_PS_REGS] = { 0 };
+    rs[HLE_PS_TEXMODES] = 1 | (6u << 5) | (7u << 10) | (1u << 15);
+    HlePshKey k;
+    hle_psh_key(rs, &k);
+    k.signs = 0xC | 0x4 << 4;
+    k.halves = 0x88;
+    unsigned un;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
+    dump("psh_signs");
+    HT_CHECK(strstr(buf, "* t0.bg;") != NULL);
+    HT_CHECK(strstr(buf, "t3 = halves(t3.rg, 32767.0);") != NULL);
+    HT_CHECK(strstr(buf, "l.x * raws(t0, bvec4(0, 1, 1, 0)).r") != NULL);
+    for (unsigned m = 0; m < 8; m++) {
+        char name[32];
+        rs[HLE_PS_TEXMODES] = 1 | (0x11u << 5) | (0x11u << 10) | (0xCu << 15);
+        rs[HLE_PS_DOTMAP] = m | m << 4 | m << 8;
+        hle_psh_key(rs, &k);
+        k.fog = m % 5;
+        k.fog_abs = m >> 2;
+        k.signs = m & 1 ? 0xE : 0;
+        HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
+        snprintf(name, sizeof(name), "psh_dot%u", m);
+        dump(name);
+    }
+}
+
 static void test_overflow(void)
 {
     uint32_t rs[HLE_PS_REGS] = { 0 };
@@ -290,6 +319,7 @@ int main(void)
     HT_RUN(test_reflect);
     HT_RUN(test_shadow_project);
     HT_RUN(test_bumpenv);
+    HT_RUN(test_signs);
     HT_RUN(test_overflow);
     HT_DONE();
 }

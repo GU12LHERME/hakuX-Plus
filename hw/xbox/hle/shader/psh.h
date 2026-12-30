@@ -96,6 +96,8 @@ typedef struct HlePshKey {
     uint8_t ckey_op, ckey_x;
     uint16_t signs;                     /* each stage's texture components sampled as signed
                                            (4 bits: alpha, red, green, blue) */
+    uint8_t halves;                     /* stages whose texture is YB16YA16 (bits 0-3), sampled
+                                           as signed (4-7): its bytes from the filtered halves */
     uint32_t ckey[4];
 } HlePshKey;
 #define HLE_PSH_TWOSIDE 0x20u           /* HlePshKey.vol: a back face's colours are the back ones */

@@ -145,6 +145,12 @@ static VKAPI_ATTR void VKAPI_CALL w_vkCmdResetQueryPool(VkCommandBuffer commandB
     R.vkCmdResetQueryPool(commandBuffer, queryPool, firstQuery, queryCount);
 }
 
+static VKAPI_ATTR void VKAPI_CALL w_vkCmdSetLineWidth(VkCommandBuffer commandBuffer, float lineWidth)
+{
+    batch_before(commandBuffer);
+    R.vkCmdSetLineWidth(commandBuffer, lineWidth);
+}
+
 static VKAPI_ATTR void VKAPI_CALL w_vkCmdSetBlendConstants(VkCommandBuffer commandBuffer, const float blendConstants[4])
 {
     batch_before(commandBuffer);
@@ -338,6 +344,9 @@ static void wrap_table(struct VolkDeviceTable *t)
     }
     if (t->vkCmdResetQueryPool) {
         t->vkCmdResetQueryPool = w_vkCmdResetQueryPool;
+    }
+    if (t->vkCmdSetLineWidth) {
+        t->vkCmdSetLineWidth = w_vkCmdSetLineWidth;
     }
     if (t->vkCmdSetBlendConstants) {
         t->vkCmdSetBlendConstants = w_vkCmdSetBlendConstants;
