@@ -1366,6 +1366,35 @@ static void alias_carry(PbObj *o)
     }
 }
 
+/* The same for a colour target over a depth buffer's memory, drawn there
+ * since: the pixels its draws leave are the depth buffer's words, and what
+ * goes back into it when it is bound again (zwrite_from_colour) */
+static void depth_carry(PbObj *o)
+{
+    uint8_t map[4];
+    if (!o->d.pitch || o->d.parent || !hle_res_zread_map(o->d.xfmt, map) || map[0] == HLE_ZREAD_HALVES) {
+        return;
+    }
+    const PbObj *z = NULL;
+    for (unsigned i = 0; i < g_pd.nobjs; i++) {
+        const PbObj *t = &g_pd.objs[i];
+        if (t->d.pa == o->d.pa && t->d.xfmt == HLE_XFMT_LIN_D24S8 && t->d.pitch == o->d.pitch && t->d.w == o->d.w &&
+            t->d.h == o->d.h && t->written > o->written && (!z || t->written > z->written)) {
+            z = t;
+        }
+    }
+    if (!z) {
+        return;
+    }
+    HleCmdZRead *c = begin(HLE_OP_ZREAD, sizeof(*c));
+    c->src = z->id;
+    c->dst = o->id;
+    memcpy(c->map, map, 4);
+    hle_fe_commit();
+    o->written = ++g_pd.wseq;
+    coh_drawn(o);
+}
+
 static void rt_first_write(bool full)
 {
     if (g_pd.rt_fresh) {
@@ -1374,6 +1403,7 @@ static void rt_first_write(bool full)
         if (o) {
             if (!full) {
                 alias_carry(o);
+                depth_carry(o);
             }
             coh_first_write(o, full);
         }
