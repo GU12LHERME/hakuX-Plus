@@ -2,7 +2,7 @@
 
 ## 1.3.0-plus.4
 
-As imagens do emulador agora são comparadas com as de um Xbox de verdade, com cerca de 3.700 cenas de teste livres (nxdk_pgraph_tests, de abaire). As iguais às do console passaram de NN para MM.
+As imagens do emulador agora são comparadas com as de um Xbox de verdade, com cerca de 3.700 cenas de teste livres (nxdk_pgraph_tests, de abaire). São iguais às do console 2.412 delas. No começo quase nenhuma era, por defeitos que pegavam sobretudo programas caseiros; corrigidos esses, eram 1.423. O que falta são quase só casos raros, que os jogos não costumam usar.
 
 ### Imagem
 - **Clarão do raio no Ultimate Spider-Man**: com o patch de widescreen, os efeitos de tela cheia agora vão até as laterais. Outros mods podem usar `effects: 4:3`
@@ -11,7 +11,7 @@ As imagens do emulador agora são comparadas com as de um Xbox de verdade, com c
 - **Névoa**: some e aparece como no console (programas que escrevem todos os componentes, distâncias infinitas, o que o desenho anterior deixou, modos exponenciais)
 - **Luzes**: iluminação dos dois lados, a borda dos holofotes, o brilho especular somado como no console, luzes sem atenuação
 - **Relevo, água e reflexos**: texturas com sinal filtradas passando pelo zero, em vez de pular para o outro extremo
-- **Sombras**: texturas de profundidade do próprio jogo e comparações exatas
+- **Sombras**: texturas de profundidade do próprio jogo, comparações exatas, e a sombra certa quando a memória de uma antiga é reaproveitada
 - **Transparência**: o teste de alfa compara em 8 bits, e telas sem alfa misturam como opacas
 - **Filmes**: a conversão de cores é feita no fim, como no console
 - Operações lógicas, chaves de cor, polígonos em linhas ou pontos, texturas de 16 bits que faltavam e saídas repetidas dos combinadores
@@ -28,7 +28,8 @@ As imagens do emulador agora são comparadas com as de um Xbox de verdade, com c
 
 ### Emulador
 - Cópias de memória pela GPU avisam quando terminam (alguns programas esperavam para sempre)
-- Contador de campos do codificador de TV (Over the Hedge)
+- Contador de campos do codificador de TV, que o Over the Hedge espera (não testado com o jogo)
+- A leitura dos comandos gráficos gasta menos da metade do tempo na cena de teste (de 15 para 6 ms por quadro)
 
 ## 1.3.0-plus.3
 
