@@ -149,4 +149,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk '/^## /{n++} n==1' CHANGELOG-PLUS.md | tail -n +2 > notes.md
-          gh release create "$GITHUB_REF_NAME" out/*.apk --title "hakuX Plus ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          title="hakuX Plus ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # made on GitHub's page, its tag with it: the APK and the notes go in
+            gh release upload "$GITHUB_REF_NAME" out/*.apk --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" out/*.apk --title "$title" --notes-file notes.md
+          fi
