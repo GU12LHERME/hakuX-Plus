@@ -23,3 +23,8 @@ Primeira versão, sobre o hakuX 1.3.0.
 - **Capturar a tela** no menu dentro do jogo: a imagem vai para Imagens/hakuX Plus
 - **Controles**: gatilhos que também apertam um botão (DualSense, Ayaneo) são mapeados como gatilhos (ideia de Brendan Russo)
 - Instala ao lado do hakuX oficial e se atualiza por esta página
+
+### Bom saber
+- O app foi testado em um Android virtual (configuração, biblioteca, patches publicados e importados). Os jogos com as mudanças do emulador ainda não foram testados em um celular: se um jogo piorar, desligue *Ritmo de quadros* e conte em Issues
+- O APK é assinado com uma chave pública, que está no repositório: baixe só desta página
+- Patches ligados em partidas online (Insignia) podem levar a banimento
