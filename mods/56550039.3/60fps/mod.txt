@@ -1,0 +1,10 @@
+name: 60 fps
+description: Up to 60 frames a second in play instead of 30, at the game's normal speed.
+author: hakuX Plus
+
+[default.xbe]
+# The frame swap (0x31B190) waits until two vblanks have passed since the last
+# one; now until one has. The game steps by measured time. Menus and movies
+# (flag 0x5554A0) are left as they are.
+0x0031B1B1: 05 -> 0A
+0x0031B1B5: 75 -> EB

@@ -59,10 +59,11 @@ private object Routes {
   const val GAME = "game?key={key}&title={title}"
 
   fun game(key: String, title: String) = "game?key=${Uri.encode(key)}&title=${Uri.encode(title)}"
-  /** One disc's mods and cheats: its game key and title. */
-  const val MODS = "mods?key={key}&title={title}"
+  /** One disc's mods and cheats: its game key, title and image. */
+  const val MODS = "mods?key={key}&title={title}&disc={disc}"
 
-  fun mods(key: String, title: String) = "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}"
+  fun mods(key: String, title: String, disc: Uri) =
+    "mods?key=${Uri.encode(key)}&title=${Uri.encode(title)}&disc=${Uri.encode(disc.toString())}"
 }
 
 /**
@@ -145,7 +146,7 @@ fun HakuXApp(
         },
         onMods = { game, disc ->
           val key = GameOverrides.gameKey(disc.titleId, disc.version, game.relativePath)
-          nav.navigate(Routes.mods(key, game.title))
+          nav.navigate(Routes.mods(key, game.title, game.uri))
         },
       )
     }
@@ -154,11 +155,13 @@ fun HakuXApp(
       arguments = listOf(
         navArgument("key") { type = NavType.StringType; defaultValue = "" },
         navArgument("title") { type = NavType.StringType; defaultValue = "" },
+        navArgument("disc") { type = NavType.StringType; defaultValue = "" },
       ),
     ) { entry ->
       ModsScreen(
         gameKey = entry.arguments?.getString("key").orEmpty(),
         title = entry.arguments?.getString("title").orEmpty(),
+        disc = entry.arguments?.getString("disc")?.takeIf { it.isNotEmpty() }?.let(Uri::parse),
         onBack = { nav.popBackStack() },
       )
     }

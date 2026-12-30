@@ -9,6 +9,7 @@ import java.util.Locale
 /** The settings a game can override; the rest are the app's for every game. */
 enum class GameSetting(val key: String) {
   UNCAPPED("uncapped"),
+  FRAME_PACE("frame_pace"),
   RENDER_SCALE("render_scale"),
   ASYNC_SHADERS("async_shaders"),
   PREBUILD_SHADERS("prebuild_shaders"),
@@ -81,18 +82,23 @@ class GameOverrides(context: Context, val game: String) {
 }
 
 /** What a run uses: the app's settings with the game's overrides on top. */
-class RunSettings(private val app: AppPrefs, private val game: GameOverrides?) {
+class RunSettings(
+  private val app: AppPrefs,
+  private val game: GameOverrides?,
+  /** The picture's shape the game's mods need (ModRun.aspect): over the app's, under the game's own. */
+  private val modAspect: String? = null,
+) {
   private fun bool(s: GameSetting, global: Boolean) = game?.get(s)?.toBooleanStrictOrNull() ?: global
   private fun text(s: GameSetting, global: String) = game?.get(s) ?: global
 
   val uncapped get() = bool(GameSetting.UNCAPPED, app.uncapped)
-  val framePace get() = app.framePace
+  val framePace get() = bool(GameSetting.FRAME_PACE, app.framePace)
   val renderScale get() = game?.get(GameSetting.RENDER_SCALE)?.toIntOrNull() ?: app.renderScale
   val asyncShaders get() = bool(GameSetting.ASYNC_SHADERS, app.asyncShaders)
   val prebuildShaders get() = bool(GameSetting.PREBUILD_SHADERS, app.prebuildShaders)
   /** A debug build's setting (off for A/B); always on in the others. */
   val consoleTiming get() = !BuildConfig.DEBUG || bool(GameSetting.CONSOLE_TIMING, app.consoleTiming)
-  val aspectRatio get() = text(GameSetting.ASPECT, app.aspectRatio)
+  val aspectRatio get() = text(GameSetting.ASPECT, modAspect ?: app.aspectRatio)
   val fxaa get() = bool(GameSetting.FXAA, app.fxaa)
   val upscaleFilter get() = text(GameSetting.UPSCALE, app.upscaleFilter)
   val language get() = text(GameSetting.LANGUAGE, app.language)

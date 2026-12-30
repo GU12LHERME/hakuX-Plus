@@ -18,6 +18,8 @@ data class ModInfo(
   val author: String,
   val patches: List<Pair<String, String>>,
   val refresh: Int = 0,
+  /** The picture's shape its patches need (the aspect setting's values), or null: it says none. */
+  val aspect: String? = null,
 )
 
 /** A cheat (mods/README.md): its name, note, once, and its code lines as written. */
@@ -31,11 +33,13 @@ class GameMods(val mods: List<ModInfo>, val cheats: List<CheatInfo>) {
 /**
  * The repository's mods/ folder, packed as the APK's assets/mods: a folder
  * per game key (GameOverrides.gameKey: title ID and certificate version,
- * 54430006.6), a cheats.txt and a folder per mod in it.
+ * 54430006.6), a cheats.txt and a folder per mod in it. The mods the user
+ * added (UserMods) come after them.
  */
 object ModCatalog {
   private const val ROOT = "mods"
   private const val TAG = "hakuX-mods"
+  private val ASPECTS = listOf("4:3", "16:9", "stretch")
   /** Game key (upper case) -> its folder's name as the repository has it. */
   @Volatile private var folders: Map<String, String>? = null
 
@@ -48,18 +52,22 @@ object ModCatalog {
   private fun folder(context: Context, gameKey: String) = folders(context)[gameKey.uppercase(Locale.ROOT)]
 
   /** Whether the disc with this game key has mods or cheats. */
-  fun has(context: Context, gameKey: String) = folder(context, gameKey) != null
+  fun has(context: Context, gameKey: String) =
+    folder(context, gameKey) != null || UserMods.ids(context, gameKey).isNotEmpty()
 
   /** The disc's mods (by folder name) and cheats (in file order). */
   fun load(context: Context, gameKey: String): GameMods {
-    val dir = folder(context, gameKey) ?: return GameMods(emptyList(), emptyList())
+    val own = UserMods.ids(context, gameKey).mapNotNull { id ->
+      runCatching { parseMod(id, File(UserMods.dir(context, gameKey), "$id/mod.txt").readText()) }.getOrNull()
+    }
+    val dir = folder(context, gameKey) ?: return GameMods(own, emptyList())
     val am = context.assets
     val base = "$ROOT/$dir"
     val mods = am.list(base).orEmpty().sorted().mapNotNull { id ->
       text(am, "$base/$id/mod.txt")?.let { parseMod(id, it) }
     }
     val cheats = text(am, "$base/cheats.txt")?.let { parseCheats(it) }.orEmpty()
-    return GameMods(mods, cheats)
+    return GameMods(mods + own, cheats)
   }
 
   private fun text(am: AssetManager, path: String): String? =
@@ -98,6 +106,7 @@ object ModCatalog {
       author = fields["author"].orEmpty(),
       patches = patches,
       refresh = fields["refresh"]?.toIntOrNull() ?: 0,
+      aspect = fields["aspect"]?.lowercase(Locale.ROOT)?.takeIf { it in ASPECTS },
     )
   }
 
@@ -138,6 +147,10 @@ object ModCatalog {
    * paths and host files.
    */
   fun extract(context: Context, gameKey: String, mod: String): List<Pair<String, File>> {
+    if (UserMods.isUser(mod)) {
+      val own = File(UserMods.dir(context, gameKey), "$mod/files")
+      return own.walkTopDown().filter { it.isFile }.map { it.relativeTo(own).path to it }.toList()
+    }
     val dir = folder(context, gameKey) ?: return emptyList()
     val am = context.assets
     val src = "$ROOT/$dir/$mod/files"
@@ -223,6 +236,13 @@ class ModChoices(context: Context, private val game: String) {
  */
 object ModRun {
   private const val TAG = "hakuX-mods"
+
+  /** The picture's shape the game's mods that are on need (the last one's that says), or null. */
+  fun aspect(context: Context, gameKey: String): String? {
+    if (!ModCatalog.has(context, gameKey)) return null
+    val choices = ModChoices(context, gameKey)
+    return ModCatalog.load(context, gameKey).mods.lastOrNull { it.aspect != null && choices.mod(it.id) }?.aspect
+  }
 
   /** The manifest written (null: the game has none), and the run's cheats. */
   fun write(context: Context, gameKey: String): Pair<File, List<CheatInfo>>? {

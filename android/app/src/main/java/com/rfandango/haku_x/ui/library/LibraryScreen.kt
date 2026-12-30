@@ -107,7 +107,6 @@ import com.rfandango.haku_x.R
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameOverrides
-import com.rfandango.haku_x.data.ModCatalog
 import com.rfandango.haku_x.data.SaveStateStore
 import com.rfandango.haku_x.data.Updates
 import com.rfandango.haku_x.data.XisoConverter
@@ -126,7 +125,7 @@ fun LibraryScreen(
   onGameSettings: (Game, DiscInfo?) -> Unit,
   /** Start the game right into a savestate: its store and slot. */
   onLoadState: (Game, SaveStateStore, Int) -> Unit,
-  /** The game's mods and cheats (a disc whose title has some, mods/). */
+  /** The game's mods and cheats, and patches to add. */
   onMods: (Game, DiscInfo) -> Unit,
   /** The dashboard started (installed on C:, Dashboard). */
   onDashboard: () -> Unit,
@@ -370,7 +369,8 @@ private fun GameList(
                 },
               )
             }
-            if (disc != null && ModCatalog.has(context, key)) {
+            // any disc: a patch can be added to each
+            if (disc != null && disc.titleId != 0L) {
               DropdownMenuItem(
                 text = { Text(stringResource(R.string.library_menu_mods)) },
                 leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },

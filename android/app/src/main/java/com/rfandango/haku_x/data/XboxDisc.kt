@@ -7,7 +7,6 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
-import java.util.Locale
 
 /**
  * An Xbox disc image, read as far as the library needs: default.xbe's
@@ -20,15 +19,31 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
   /** Where the game partition starts: 0 in an XISO, past the video partition in a full dump. */
   val partitionOffset: Long get() = partition
 
-  /** default.xbe's first byte in the image, or null. */
-  private val xbeOffset: Long? by lazy {
+  /** The root directory's table, or null. */
+  private val root: ByteBuffer? by lazy {
     // Volume descriptor at sector 32: magic, root directory sector and size.
     val vd = readAt(ch, partition + VOLUME + MAGIC.length, 8) ?: return@lazy null
     val rootSector = vd.int.toLong() and MASK
     val rootSize = vd.int.toLong() and MASK
     if (rootSize == 0L || rootSize > 256 * 1024) return@lazy null
-    val dir = readAt(ch, partition + rootSector * SECTOR, rootSize.toInt()) ?: return@lazy null
-    findEntry(dir, "default.xbe")?.let { partition + it * SECTOR }
+    readAt(ch, partition + rootSector * SECTOR, rootSize.toInt())
+  }
+
+  /** default.xbe's first byte in the image, or null. */
+  private val xbeOffset: Long? by lazy {
+    root?.let { findEntry(it, "default.xbe") }?.let { partition + it.sector * SECTOR }
+  }
+
+  /** The XBEs in the disc's root by name, default.xbe first. */
+  val xbes: List<String>
+    get() = root?.let(::entries).orEmpty().map { it.name }.filter { it.endsWith(".xbe", ignoreCase = true) }
+      .sortedBy { !it.equals("default.xbe", ignoreCase = true) }
+
+  /** A file of the disc's root, whole (null: not there, or too large to be an XBE). */
+  fun rootFile(name: String): ByteArray? {
+    val e = root?.let { findEntry(it, name) } ?: return null
+    if (e.size == 0L || e.size > MAX_FILE) return null
+    return readAt(ch, partition + e.sector * SECTOR, e.size.toInt())?.array()
   }
 
   /** default.xbe's headers (base address 0x104, size 0x108) and where it starts. */
@@ -139,6 +154,7 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
     private const val XBE_MAGIC = 0x48454258 // "XBEH"
     private const val MASK = 0xFFFFFFFFL
     private const val MAX_READ = 4L shl 20
+    private const val MAX_FILE = 32L shl 20
     private val PARTITIONS = longArrayOf(0L, 0x18300000L, 0xFD90000L, 0x2080000L)
 
     /** Opens the image at uri and runs use on it; null when it isn't an Xbox disc or can't be read. */
@@ -174,25 +190,40 @@ class XboxDisc private constructor(private val ch: FileChannel, private val part
       return buf
     }
 
-    /** The start sector of a root-directory entry (an XDVDFS binary tree). */
-    private fun findEntry(dir: ByteBuffer, target: String): Long? {
-      val wanted = target.lowercase(Locale.ROOT)
+    private class Entry(val name: String, val sector: Long, val size: Long)
+
+    /** A directory's entries (an XDVDFS binary tree), until take takes one. */
+    private fun walk(dir: ByteBuffer, take: (Entry) -> Boolean) {
       val capacity = dir.capacity()
 
-      fun search(offset: Int, depth: Int): Long? {
-        if (depth > 64 || offset < 0 || offset + 14 > capacity) return null
+      fun visit(offset: Int, depth: Int): Boolean {
+        if (depth > 64 || offset < 0 || offset + 14 > capacity) return false
         val left = dir.getShort(offset).toInt() and 0xFFFF
         val right = dir.getShort(offset + 2).toInt() and 0xFFFF
-        val sector = dir.getInt(offset + 4).toLong() and MASK
+        if (left == 0xFFFF && right == 0xFFFF && dir.get(offset + 12) == 0xFF.toByte()) return false // a sector's padding
         val nameLen = dir.get(offset + 13).toInt() and 0xFF
-        if (offset + 14 + nameLen > capacity) return null
+        if (offset + 14 + nameLen > capacity) return false
         val name = ByteArray(nameLen) { dir.get(offset + 14 + it) }
-        if (String(name, Charsets.US_ASCII).lowercase(Locale.ROOT) == wanted) return sector
-        if (left != 0 && left != 0xFFFF) search(left * 4, depth + 1)?.let { return it }
-        if (right != 0 && right != 0xFFFF) search(right * 4, depth + 1)?.let { return it }
-        return null
+        val entry = Entry(
+          String(name, Charsets.US_ASCII),
+          dir.getInt(offset + 4).toLong() and MASK,
+          dir.getInt(offset + 8).toLong() and MASK,
+        )
+        return take(entry) ||
+          (left != 0 && left != 0xFFFF && visit(left * 4, depth + 1)) ||
+          (right != 0 && right != 0xFFFF && visit(right * 4, depth + 1))
       }
-      return search(0, 0)
+      visit(0, 0)
+    }
+
+    private fun entries(dir: ByteBuffer): List<Entry> =
+      buildList { walk(dir) { add(it); size > 512 } }
+
+    /** A root-directory entry by its name, in any case. */
+    private fun findEntry(dir: ByteBuffer, target: String): Entry? {
+      var found: Entry? = null
+      walk(dir) { e -> e.name.equals(target, ignoreCase = true).also { if (it) found = e } }
+      return found
     }
   }
 }

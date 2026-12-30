@@ -58,6 +58,8 @@ import com.rfandango.haku_x.ui.common.SwitchItem
 import kotlinx.coroutines.delay
 
 private const val TEST_IDLE_MS = 4000L
+/** How long a button pressed while capturing waits for an axis to move with it. */
+private const val KEY_WAIT_MS = 150L
 
 /** The Duke's inputs, as the screen names them. */
 private val INPUT_NAMES = mapOf(
@@ -126,6 +128,7 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
   var profile by remember { mutableStateOf(device?.let { config.profileFor(it) } ?: Controllers.defaults(null)) }
   var capturing by remember { mutableStateOf<XInput?>(null) }
   var rest by remember { mutableStateOf(FloatArray(0)) }
+  var pressed by remember { mutableStateOf<Binding.Key?>(null) }     /* a button captured, for now */
   var live by remember { mutableStateOf("") }
   var testing by remember { mutableStateOf(false) }
   var lastInput by remember { mutableLongStateOf(0L) }
@@ -166,9 +169,16 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
         val input = capturing
         when {
           input != null -> {
-            captured(e, input, rest)?.let { b ->
-              store(profile.copy(bind = profile.bind + (input to listOf(b))))
-              capturing = null
+            when (val b = captured(e, input, rest)) {
+              null -> Unit
+              /* some triggers (the DualSense's, Ayaneo's) press a button as they start to move: the axis,
+               * a moment later, is the one wanted (the idea is Brendan Russo's, hakuX #18) */
+              is Binding.Key -> if (pressed == null) pressed = b
+              else -> {
+                pressed = null
+                store(profile.copy(bind = profile.bind + (input to listOf(b))))
+                capturing = null
+              }
             }
             true      /* while capturing, the controller's input is the capture's */
           }
@@ -183,6 +193,16 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
       }
     }
     onDispose { InputCapture.listener = null }
+  }
+
+  LaunchedEffect(pressed) {
+    val b = pressed ?: return@LaunchedEffect
+    delay(KEY_WAIT_MS)
+    capturing?.let { input ->
+      store(profile.copy(bind = profile.bind + (input to listOf(b))))
+      capturing = null
+    }
+    pressed = null
   }
 
   /* a test ends a few seconds after the controller's last input (a controller-only user's way out) */
@@ -247,6 +267,7 @@ fun ControllerMappingScreen(deviceId: Int, onBack: () -> Unit) {
             modifier = Modifier.clickable {
               rest = pad.axes.copyOf()
               testing = false
+              pressed = null
               capturing = input
             },
           )

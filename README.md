@@ -1,3 +1,26 @@
+# hakuX Plus
+
+Uma versão não oficial do [hakuX](https://github.com/rfandango/hakuX), o emulador de Xbox original para
+Android de rfandango, com patches de jogos e em português. An unofficial fork of hakuX, rfandango's
+original Xbox emulator for Android.
+
+**[Baixar o APK / Download](https://github.com/GU12LHERME/hakuX-Plus/releases)** · [Novidades / Changes](CHANGELOG-PLUS.md)
+
+- **Patches sem mexer na ISO:** 60 fps e widescreen em *Mods e cheats* (segure o dedo no jogo na biblioteca).
+- **Importar patch:** arquivos `.ips`, `.bps`, `.jmp`, `mod.txt` ou um mod em `.zip`.
+- **Patches publicados:** a lista dos que a comunidade fez para cada jogo, baixados da coleção original
+  ([Xbox Magic Patches](https://github.com/JayYardley/Xbox-Magic-Patches-by-Jay),
+  [XboxGraphicalPatches](https://github.com/icup321/XboxGraphicalPatches)).
+- **App em português do Brasil**, captura de tela, menos atraso nos comandos e correções de estabilidade.
+
+Instala ao lado do hakuX oficial. Para trazer saves e savestates: *Disco rígido do Xbox → Fazer backup de
+tudo* no oficial, e *Restaurar um backup* aqui. Problemas desta versão devem ser relatados aqui, não ao
+projeto oficial. Report this version's problems here, not to hakuX.
+
+O texto abaixo é do projeto original. What follows is the original project's.
+
+---
+
 # hakuX
 
 hakuX runs original Xbox games on Android (arm64), tuned for Adreno GPUs.

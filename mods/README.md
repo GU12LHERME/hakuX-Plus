@@ -40,6 +40,9 @@ author: someone
   mode; a 50 Hz one scales with it): a game paced by vblanks presents that
   many frames a second. A frame-locked game then runs that much faster
   unless the mod's patches halve its steps.
+- `aspect: 16:9` shows the game in that shape while the mod is on (`4:3`,
+  `16:9` or `stretch`), unless the game's own settings name one: a widescreen
+  patch draws 16:9 into a 4:3 picture.
 - `[<file>]` starts the patches of an XBE on the disc, by its path there
   (`default.xbe`, `doa2.xbe`, `bin\game.xbe`). Each line is a virtual
   address, a colon and the bytes written there (hex pairs). `old -> new`
@@ -58,6 +61,11 @@ author: someone
 - Mods apply when the game starts (a change in the menu takes the next
   start). Enabled mods apply in folder-name order; when two replace the same
   file or patch the same bytes, the later one wins.
+- The app also makes mods from the patches people share (IPS, BPS, Jay's
+  Magic Patcher's .JMP): **Import a patch**, and **Patches published for this
+  game** (`data/PatchFormats.kt`, `data/UserMods.kt`; the list is made by
+  `tools/mods/patch_catalog.py`). They are kept in the app's storage as this
+  folder's are.
 - A mod with injected code is better generated than written by hand:
   `tools/mods/` holds the generators (`doa2_120fps.py` writes
   `54430006.6/120fps/mod.txt` from the game's XBE).

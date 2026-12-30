@@ -1,0 +1,6 @@
+name: 60 fps
+description: Lifts the 30 fps cap: up to 60 frames a second.
+author: Jao12345 (Xbox Magic Patches)
+
+[default.xbe]
+0x00011E72: 90 90

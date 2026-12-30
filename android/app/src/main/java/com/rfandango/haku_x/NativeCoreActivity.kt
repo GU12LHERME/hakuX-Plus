@@ -235,7 +235,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       args += "version=$it"
     }
     /* The app's settings, under this game's overrides. */
-    val settings = RunSettings(AppPrefs(this), gameOverrides())
+    val settings = RunSettings(AppPrefs(this), gameOverrides(), discUri?.let { ModRun.aspect(this, gameKey()) })
     /* Every frame presented at once, no vblank wait: on by default. */
     if (settings.uncapped) {
       args += "uncap"
@@ -408,6 +408,26 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       PixelCopy.request(surface, frame, { result -> done(if (result == PixelCopy.SUCCESS) frame else null) }, fpsHandler)
     } catch (e: IllegalArgumentException) {
       done(null)
+    }
+  }
+
+  /** The menu's Take a screenshot: the game's frame, without the controls over it, into the phone's pictures. */
+  private fun takeScreenshot() {
+    captureFrame { frame ->
+      if (frame == null) {
+        Toast.makeText(this, R.string.screenshot_failed, Toast.LENGTH_SHORT).show()
+        return@captureFrame
+      }
+      val game = gameName()
+      Thread {
+        val where = runCatching { Screenshots.save(this, frame, game) }
+          .onFailure { Log.w(TAG, "screenshot: ${it.message}") }
+          .getOrNull()
+        runOnUiThread {
+          val said = where?.let { getString(R.string.screenshot_saved, it) } ?: getString(R.string.screenshot_failed)
+          Toast.makeText(this, said, Toast.LENGTH_SHORT).show()
+        }
+      }.start()
     }
   }
 
@@ -760,6 +780,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (runCheats.isNotEmpty()) {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
+    items += getString(R.string.overlay_menu_screenshot) to ::takeScreenshot
     val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     items += getString(exit) to ::exitGame
     showMenuDialog(

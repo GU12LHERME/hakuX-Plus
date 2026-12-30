@@ -1,0 +1,9 @@
+name: 60 fps
+description: The game at 60 frames a second instead of 30, at its normal speed.
+author: Jao12345 (Xbox Magic Patches)
+
+[default.xbe]
+# The time step (1/30 -> 1/60 s, in two tables) and the vblanks a frame takes.
+0x004889DA: 08 3D -> 88 3C
+0x004C0904: 02 -> 01
+0x004E3C1A: 08 3D -> 88 3C
