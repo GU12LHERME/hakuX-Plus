@@ -29,7 +29,6 @@ As imagens do emulador agora são comparadas com as de um Xbox de verdade, com c
 ### Emulador
 - Cópias de memória pela GPU avisam quando terminam (alguns programas esperavam para sempre)
 - Contador de campos do codificador de TV, que o Over the Hedge espera (não testado com o jogo)
-- A leitura dos comandos gráficos gasta menos da metade do tempo na cena de teste (de 15 para 6 ms por quadro)
 
 ## 1.3.0-plus.3
 
