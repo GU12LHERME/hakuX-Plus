@@ -72,6 +72,17 @@ sh("settings put global hidden_api_policy 1; settings put secure immersive_mode_
 sh(f"mkdir -p {FILES}")
 adb("push", iso, "/data/local/tmp/d.iso")
 sh(f"cp /data/local/tmp/d.iso {FILES}/tests.iso; rm /data/local/tmp/d.iso")
+# the app's settings: every draw made, its shaders waited for (the setting on leaves draws out till they're
+# compiled, and a test's picture is its first frame); its render scale: what the pictures lose, or gain, by it
+scale = int(os.environ.get("SCALE") or 1)
+path = f"/data/data/{PKG}/shared_prefs/x1box_prefs.xml"
+open("/tmp/prefs.xml", "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+                                  '    <boolean name="async_shaders" value="false" />\n'
+                                  f'    <int name="render_scale" value="{scale}" />\n</map>\n')
+sh(f"mkdir -p $(dirname {path})")
+adb("push", "/tmp/prefs.xml", path)
+sh(f"chown -R $(stat -c %u:%g /data/data/{PKG}) $(dirname {path}); chmod 660 {path}; restorecon -R $(dirname {path})")
+print("render scale", scale)
 suites, done, stopped, end = mine(), set(), [], time.time() + BUDGET
 print("suites:", {s: len(t) for s, t in suites.items()})
 first = True
@@ -104,8 +115,13 @@ while time.time() < end:
         print("no test started"); print(sh("logcat -d | grep hakuX | grep -vE 'per s:|kicks 0' | tail -60 | cut -c1-300"))
         break
     stopped.append("::".join(tests[-1]))
+    # a suite that stops the program three times: the rest of it is left out
+    if sum(x.startswith(tests[-1][0] + "::") for x in stopped) == 3:
+        done.update((tests[-1][0], t) for t in suites.get(tests[-1][0], []))
+        print("the rest of", tests[-1][0], "left out")
     print("stopped at", stopped[-1], "after", len(tests), flush=True)
-    print(sh("logcat -d | grep -iE 'hakuX' | grep -iE 'HANG|fatal|assert|fault|stop|unhandled|not ' | tail -12 | cut -c1-400"))
+    print(sh("logcat -d | grep -iE 'hakuX' | grep -v HANG | grep -iE 'fatal|assert|fault|stop|unhandled|not ' | tail -12 | cut -c1-400"))
+    print(sh("logcat -d | grep -E 'hakuX' | grep -vE 'HANG|per s:|kicks 0|-imports' | tail -14 | cut -c32-330"))
     print(sh("logcat -d | grep -E 'DEBUG|libc ' | tail -25 | cut -c1-200"))
 print(sh("logcat -d | grep hakuX | grep -iE 'unsupported|unknown|not ' | cut -c30-260 | sort | uniq -c | sort -rn | head -40"))
 os.makedirs(out, exist_ok=True)
