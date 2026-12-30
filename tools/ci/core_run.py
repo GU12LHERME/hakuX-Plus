@@ -199,7 +199,7 @@ def starts(iso, times=60):
     print(f"starts: {times - bad} of {times} ran")
 
 
-def scene(iso, apks, times=8):
+def scene(iso, apks, times=30):
     """The heavy scene: CPU time a frame by thread, with each APK turn about on this same machine."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
@@ -211,9 +211,9 @@ def scene(iso, apks, times=8):
             adb("install", "-r", "-d", apk)
         sh(f"am force-stop {PKG}; sleep 1; logcat -c")
         sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
-        time.sleep(12)
+        time.sleep(9)
         d0, c0, t0 = draws(), thread_cpu(), time.time()
-        time.sleep(15)
+        time.sleep(8)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
         if d1[1] <= d0[1] or d1[0] <= d0[0]:
             print(f"error: scene {name} stopped at frame {d1[1]}:", d0, d1, c0, c1)
