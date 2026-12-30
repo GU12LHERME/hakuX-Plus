@@ -175,11 +175,11 @@ def draws():
             if m:
                 return float(m[1]), int(m[2]), int(m[3])
         time.sleep(1)
-    print(sh("ps -A -o PID,STAT,RSS,PCPU,NAME | grep hakux; logcat -d -v brief | tail -60 | cut -c1-220"))
+    print(sh("ps -A -o PID,STAT,RSS,PCPU,NAME | grep hakux; logcat -d -b all -v time | grep -iE 'am_|ActivityManager|ActivityTaskManager|hakux|libc |DEBUG|AndroidRuntime|Zygote|lowmemory|lmkd' | grep -v 'hakuX-hle-\\|CompatibilityChange' | tail -90 | cut -c1-260"))
     raise SystemExit("error: the scene draws nothing")
 
 
-def scene(iso, runs=(("", ""),) * 3):
+def scene(iso, runs=(("", ""),) * 6):
     """The heavy scene: CPU time a frame by thread. runs: (name, debug property=value) turn about."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
@@ -193,7 +193,7 @@ def scene(iso, runs=(("", ""),) * 3):
         sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
         time.sleep(12)
         d0, c0, t0 = draws(), thread_cpu(), time.time()
-        time.sleep(20)
+        time.sleep(12)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
         fps = (d1[1] - d0[1]) / (d1[0] - d0[0])
         per = {k: (c1[k] - c0[k]) / (fps * (t1 - t0)) for k in c0}
