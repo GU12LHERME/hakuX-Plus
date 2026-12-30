@@ -3817,6 +3817,15 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     k.src = s->rs[RS_SRCBLEND];
     k.dst = s->rs[RS_DESTBLEND];
     k.op = s->rs[RS_BLENDOP];
+    /* A target without alpha (X8R8G8B8, X1R5G5B5) reads as opaque, whatever
+     * its fourth byte holds (the hardware's pictures of nxdk_pgraph_tests) */
+    if (k.blend_en && rt && (rt->d.xfmt == HLE_XFMT_X8R8G8B8 || rt->d.xfmt == HLE_XFMT_LIN_X8R8G8B8 ||
+                             rt->d.xfmt == HLE_XFMT_X1R5G5B5 || rt->d.xfmt == HLE_XFMT_LIN_X1R5G5B5)) {
+        uint32_t *const f[2] = { &k.src, &k.dst };
+        for (unsigned i = 0; i < 2; i++) {
+            *f[i] = *f[i] == 0x304 ? 1 : *f[i] == 0x305 || *f[i] == 0x308 ? 0 : *f[i];
+        }
+    }
     /* a logic op takes the blending's place (whether or not that's on) */
     if (s->misc & HLE_ST_LOGIC) {
         k.blend_en = 0;
