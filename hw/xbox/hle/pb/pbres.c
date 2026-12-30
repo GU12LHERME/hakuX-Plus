@@ -306,6 +306,23 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
     uint32_t oxfmt = p8 || dxtd ? HLE_XFMT_A8R8G8B8 :
                      x4444 ? (d.fmt == HLE_XFMT_LIN_A4R4G4B4 ? HLE_XFMT_LIN_A8R8G8B8
                                                             : HLE_XFMT_A8R8G8B8) : d.fmt;
+    /* hakuX Plus: the 16-bit orders Vulkan's required formats don't have.
+     * R5G5B5A1 and R4G4B4A4 are the common ones turned round (rot: by how
+     * many bits), R6G5B5 becomes A8R8G8B8 */
+    unsigned rot = 0;
+    const bool lin = fi->flags & HLE_FI_LIN;
+    const bool x655 = d.fmt == HLE_XFMT_R6G5B5 || d.fmt == HLE_XFMT_LIN_R6G5B5;
+    if (d.fmt == HLE_XFMT_R5G5B5A1 || d.fmt == HLE_XFMT_LIN_R5G5B5A1) {
+        rot = 1;
+        oxfmt = lin ? HLE_XFMT_LIN_A1R5G5B5 : HLE_XFMT_A1R5G5B5;
+    } else if (d.fmt == HLE_XFMT_R4G4B4A4 || d.fmt == HLE_XFMT_LIN_R4G4B4A4) {
+        rot = 4;
+        x4444 = !g_hvk.caps.x4444;
+        oxfmt = x4444 ? (lin ? HLE_XFMT_LIN_A8R8G8B8 : HLE_XFMT_A8R8G8B8)
+                      : lin ? HLE_XFMT_LIN_A4R4G4B4 : HLE_XFMT_A4R4G4B4;
+    } else if (x655) {
+        oxfmt = lin ? HLE_XFMT_LIN_A8R8G8B8 : HLE_XFMT_A8R8G8B8;
+    }
     const HleFmtInfo *ofi = hle_fmt_info(oxfmt);
     uint32_t faces = d.kind == HLE_RK_CUBE ? 6 : 1, levels = MAX(ri.levels, 1u), total = 0;
     uint32_t depth = vol ? MAX(d.d, 1u) : 1;
@@ -336,7 +353,7 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
             uint8_t *out = dst + pos;
             uint32_t orow = row;
             g_autofree uint8_t *t16 = NULL;
-            if (x4444) {
+            if (x4444 || x655) {
                 orow = w * 2;
                 out = t16 = g_malloc((size_t)orow * h * dd);
             }
@@ -366,6 +383,19 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                 uint32_t sp = pitch ? pitch : orow;
                 for (uint32_t y = 0; y < h; y++) {
                     memcpy(out + y * orow, s + y * sp, orow);
+                }
+            }
+            for (size_t i = 0, c = (size_t)w * h * dd; rot && i < c; i++) {
+                uint16_t v;
+                memcpy(&v, out + 2 * i, 2);
+                v = (uint16_t)(v >> rot | v << (16 - rot));
+                memcpy(out + 2 * i, &v, 2);
+            }
+            if (x655) {
+                for (size_t i = 0, c = (size_t)w * h * dd; i < c; i++) {
+                    const uint32_t v = ((const uint16_t *)t16)[i], r = v >> 10, g = (v >> 5) & 31, b = v & 31;
+                    ((uint32_t *)(dst + pos))[i] = 0xFF000000u | (r << 2 | r >> 4) << 16 |
+                                                   (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
                 }
             }
             if (x4444) {

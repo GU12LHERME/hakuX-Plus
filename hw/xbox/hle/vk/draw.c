@@ -291,6 +291,18 @@ static bool tex_format(uint32_t x, TexFmt *o)
         VkComponentMapping m = SW(G, R, R, G);
         o->fmt = VK_FORMAT_R8G8_UNORM; o->sw = m; return true;
     }
+    /* 16-bit luminance is read as two bytes (the high one green, the low one
+     * blue, the others 1), YB16YA16 as red and green: the hardware's (xemu) */
+    case HLE_XFMT_L16: case HLE_XFMT_LIN_L16: {
+        VkComponentMapping m = SW(ONE, G, R, ONE);
+        o->fmt = VK_FORMAT_R8G8_UNORM; o->sw = m; return true;
+    }
+    case HLE_XFMT_V16U16: case HLE_XFMT_LIN_V16U16: {
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(g_hvk.phys, VK_FORMAT_R16G16_UNORM, &fp);
+        o->fmt = VK_FORMAT_R16G16_UNORM;
+        return fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    }
     case HLE_XFMT_DXT1: o->fmt = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT3: o->fmt = VK_FORMAT_BC2_UNORM_BLOCK; return true;
     case HLE_XFMT_DXT5: o->fmt = VK_FORMAT_BC3_UNORM_BLOCK; return true;
