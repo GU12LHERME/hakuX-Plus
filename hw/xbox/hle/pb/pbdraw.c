@@ -3867,7 +3867,8 @@ static void draw_arrays(void)
      * snowy town as ~17k short strips a frame, which as indexed draws went to
      * the GPU one by one at ~1.7 us each, and the frame took the GPU 30 ms
      * at 2x (26 fps; 30 at 3x in D3D mode, whose strips were joined). */
-    if (hi - lo + 1 == n && pt != NV2A_PRIM_QUADS && pt != NV2A_PRIM_LINE_LOOP) {
+    const bool wire = pt & (HLE_PRIM_LINES | HLE_PRIM_DOTS);
+    if (hi - lo + 1 == n && pt != NV2A_PRIM_QUADS && pt != NV2A_PRIM_LINE_LOOP && !wire) {
         bool seq = true;
         for (uint32_t i = 0; i < n && seq; i++) {
             seq = g_pd.idx[i] == lo + i;
@@ -3889,7 +3890,7 @@ static void draw_arrays(void)
         skip(SK_DRAW_ARRAYS_ARENA2);
         return;
     }
-    if (pt == NV2A_PRIM_QUADS || pt == NV2A_PRIM_LINE_LOOP) {
+    if (pt == NV2A_PRIM_QUADS || pt == NV2A_PRIM_LINE_LOOP || wire) {
         for (uint32_t i = 0; i < n; i++) {
             g_pd.idx16[i] = (uint16_t)(g_pd.idx[i] - lo);
         }
@@ -3935,6 +3936,13 @@ static void draw(void)
         return;
     }
     rt_first_land(false);
+    /* D3DRS_FILLMODE: the front faces' mode, the back ones' where the front
+     * is culled */
+    if (g_pd.prim >= 5 && g_pd.prim <= 10) {
+        const uint32_t front = R(0x038C), back = R(0x0390);
+        const uint32_t mode = R(0x0308) && R(0x039C) == 0x404 ? back : front;
+        g_pd.prim |= mode == 0x1B01 ? HLE_PRIM_LINES : mode == 0x1B00 ? HLE_PRIM_DOTS : 0;
+    }
     fog_need();
     if (g_pd.nimm) {
         draw_imm();

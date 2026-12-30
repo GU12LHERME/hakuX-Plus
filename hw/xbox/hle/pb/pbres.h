@@ -25,6 +25,10 @@ uint32_t hle_draw_overlay_upload(const uint32_t h5[5], uint32_t *w, uint32_t *h)
 /* NV2A / Xbox D3D primitive types (1 points .. 10 polygon): the Vulkan
  * topology they are drawn with, the index count after conversion, and the
  * converted indices (in NULL: 0..n-1; rebased by -base). */
+/* A polygon type drawn as its outlines, or its corners (SET_FRONT_POLYGON_MODE
+ * LINE and POINT: D3DRS_FILLMODE): or'ed to the primitive type (hakuX Plus) */
+#define HLE_PRIM_LINES 0x20u
+#define HLE_PRIM_DOTS  0x40u
 uint32_t hle_draw_prim_topology(uint32_t pt);
 uint32_t hle_draw_prim_count(uint32_t pt, uint32_t n);
 void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t base,

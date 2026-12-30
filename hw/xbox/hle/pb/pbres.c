@@ -468,6 +468,9 @@ enum { VT_POINTS = 0, VT_LINES = 1, VT_LINE_STRIP = 2, VT_TRIS = 3, VT_TRI_STRIP
 
 uint32_t hle_draw_prim_topology(uint32_t pt)
 {
+    if (pt & (HLE_PRIM_LINES | HLE_PRIM_DOTS)) {
+        return pt & HLE_PRIM_LINES ? VT_LINES : VT_POINTS;
+    }
     switch (pt) {
     case PT_POINTLIST:     return VT_POINTS;
     case PT_LINELIST:      return VT_LINES;
@@ -481,8 +484,44 @@ uint32_t hle_draw_prim_topology(uint32_t pt)
     }
 }
 
+/* The corners of polygon p of pt (3, 4, or all n of a POLYGON) in v; 0 past the last */
+static unsigned prim_corners(uint32_t pt, uint32_t n, uint32_t p, uint32_t v[4])
+{
+    static const uint8_t k_n[] = { [PT_TRIANGLELIST] = 3, [PT_TRIANGLESTRIP] = 3, [PT_TRIANGLEFAN] = 3,
+                                   [PT_QUADLIST] = 4, [PT_QUADSTRIP] = 4 };
+    const uint32_t at = pt == PT_TRIANGLELIST ? 3 * p : pt == PT_QUADLIST ? 4 * p : pt == PT_QUADSTRIP ? 2 * p : p;
+    if (at + k_n[pt] > n) {
+        return 0;
+    }
+    for (unsigned i = 0; i < k_n[pt]; i++) {
+        v[i] = at + i;
+    }
+    if (pt == PT_TRIANGLEFAN) {
+        v[0] = 0;
+        v[1] = at + 1;
+        v[2] = at + 2;
+    } else if (pt == PT_QUADSTRIP) {
+        v[2] = at + 3;
+        v[3] = at + 2;
+    }
+    return k_n[pt];
+}
+
 uint32_t hle_draw_prim_count(uint32_t pt, uint32_t n)
 {
+    if (pt & HLE_PRIM_LINES) {
+        switch (pt & 0x1F) {
+        case PT_TRIANGLELIST: return n / 3 * 6;
+        case PT_TRIANGLESTRIP:
+        case PT_TRIANGLEFAN: return n > 2 ? (n - 2) * 6 : 0;
+        case PT_QUADLIST: return n / 4 * 8;
+        case PT_QUADSTRIP: return n > 3 ? (n / 2 - 1) * 8 : 0;
+        default: return n > 2 ? n * 2 : 0;
+        }
+    }
+    if (pt & HLE_PRIM_DOTS) {
+        return n;
+    }
     if (pt == PT_QUADLIST) {
         return n / 4 * 6;
     }
@@ -496,6 +535,22 @@ void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t
                            uint16_t *out)
 {
 #define IN(i) ((uint16_t)((in ? in[i] : (i)) - base))
+    if (pt & HLE_PRIM_LINES) {
+        uint32_t v[4];
+        pt &= 0x1F;
+        if (pt == PT_POLYGON) {
+            for (uint32_t i = 0; n > 2 && i < n; i++) {
+                *out++ = IN(i); *out++ = IN((i + 1) % n);
+            }
+            return;
+        }
+        for (uint32_t p = 0, c; (c = prim_corners(pt, n, p, v)); p++) {
+            for (uint32_t i = 0; i < c; i++) {
+                *out++ = IN(v[i]); *out++ = IN(v[(i + 1) % c]);
+            }
+        }
+        return;
+    }
     if (pt == PT_QUADLIST) {
         for (uint32_t q = 0; q + 3 < n; q += 4) {
             *out++ = IN(q); *out++ = IN(q + 1); *out++ = IN(q + 2);
