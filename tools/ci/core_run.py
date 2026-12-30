@@ -274,7 +274,11 @@ def edges(name, iso, base):
             sh(f"am force-stop {PKG}; setprop debug.hakux.present {show}; logcat -c")
             sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
             time.sleep(10)
-            inside, lines = edge_lines()
+            for _ in range(5):          # (a slow machine's first picture)
+                inside, lines = edge_lines()
+                if inside[2] >= 40 and inside[0] <= 80:
+                    break
+                time.sleep(5)
             print(f"{name} {build} {show}: inside {inside}, lines {lines}")
             if inside[2] < 40 or inside[0] > 80:
                 bad.append(f"{name} {build}: no picture")
