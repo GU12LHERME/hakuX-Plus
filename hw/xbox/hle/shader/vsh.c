@@ -18,6 +18,7 @@
 #include <string.h>
 #include "hw/xbox/hle/shader/ff.h"
 #include "hw/xbox/hle/shader/vsh.h"
+#include "hw/xbox/hle/shader/glsl_prune.h"
 #include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_disassembler.h"
 
 typedef struct Buf {
@@ -259,6 +260,8 @@ static void head(Buf *bp, const HleVshKey *k)
 
 static void tail(Buf *b, const HleVshKey *k, bool fogw);
 
+static const char *const k_helpers[] = { "lit4", "log4", "exp4", "rsq4", "rcc4", "rcp4", "dst4", "mulz", NULL };
+
 size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
                     char *buf, size_t cap)
 {
@@ -299,7 +302,7 @@ size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
         return 0;
     }
     tail(&b, k, fogw);
-    return b.overflow ? 0 : b.len;
+    return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
 size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, char *buf, size_t cap)
@@ -308,7 +311,7 @@ size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, char *
     head(&b, k);
     put(&b, "%s", body);
     tail(&b, k, fogw);
-    return b.overflow ? 0 : b.len;
+    return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
 /* main's end: the outputs from the registers, oPos (screen space) to clip

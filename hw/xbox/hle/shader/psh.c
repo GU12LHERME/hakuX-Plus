@@ -20,6 +20,7 @@
 #include <string.h>
 #include "hw/xbox/hle/shader/ff.h"
 #include "hw/xbox/hle/shader/psh.h"
+#include "hw/xbox/hle/shader/glsl_prune.h"
 
 typedef struct Buf {
     char *p;
@@ -694,5 +695,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     if (unsupported) {
         *unsupported = unsup;
     }
-    return b.overflow ? 0 : b.len;
+    static const char *const k_helpers[] = { "halves", "raws", "sgn8", "dmap", "sampc", "samp3", "samp", "nvrect",
+                                             "nvaxis", "nvproj", "col", NULL };
+    return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
