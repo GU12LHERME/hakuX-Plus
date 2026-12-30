@@ -146,7 +146,8 @@ def profile(name, seconds):
     print(f"--- {name}: threads")
     print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm --percent-limit 0.5 2>/dev/null | tail -n +6 | head -20"))
     print(f"--- {name}: code")
-    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir symbols --sort comm,dso,symbol --percent-limit 0.4 2>&1 | tail -n +6 | cut -c1-170 | head -60"))
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir /data/local/tmp/symbols --sort comm,dso,symbol --percent-limit 0.3 > r.txt 2>&1; echo exit $?; cut -c1-170 r.txt | head -80; ls symbols/*"))
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm,dso --percent-limit 0.3 2>&1 | cut -c1-170 | head -40"))
 
 
 THREADS = {"SDLThread": "vcpu", "hle-pb": "decode", "hle.render": "render"}
@@ -172,6 +173,7 @@ def draws():
             if m:
                 return float(m[1]), int(m[2]), int(m[3])
         time.sleep(1)
+    print(sh("ps -A -o PID,STAT,RSS,PCPU,NAME | grep hakux; logcat -d -v brief | tail -60 | cut -c1-220"))
     raise SystemExit("error: the scene draws nothing")
 
 
