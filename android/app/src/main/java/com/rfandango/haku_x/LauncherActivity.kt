@@ -143,7 +143,8 @@ class LauncherActivity : ComponentActivity() {
   private fun launchExternal(): Boolean {
     val external = externalGame() ?: return false
     Storage.persistPermission(this, external, write = false)
-    startCore(external, null, null, launchedExternally = true)
+    /* a home screen shortcut (Shortcuts) names the game as the library does */
+    startCore(external, intent.getStringExtra(EXTRA_PATH), intent.getStringExtra(EXTRA_TITLE), launchedExternally = true)
     return true
   }
 
@@ -167,5 +168,8 @@ class LauncherActivity : ComponentActivity() {
     private const val DARK_WINDOW = 0xFF121212.toInt()
     /** Set when a frontend launched the game (no library to go back to). */
     const val EXTRA_LAUNCHED_EXTERNALLY = "launched_externally"
+    /** A home screen shortcut's game: its path in the games folder and its title. */
+    const val EXTRA_PATH = "game_path"
+    const val EXTRA_TITLE = "game_title"
   }
 }

@@ -77,6 +77,21 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(KEY_SHOW_FPS, true)
     set(value) = sp.edit { putBoolean(KEY_SHOW_FPS, value) }
 
+  /** With the FPS counter, the battery's temperature and charge (read as the game comes to the front). */
+  var showDevice: Boolean
+    get() = sp.getBoolean(KEY_SHOW_DEVICE, false)
+    set(value) = sp.edit { putBoolean(KEY_SHOW_DEVICE, value) }
+
+  /** The on-screen controller's buttons answer with a light vibration (as the phone's touch feedback is set). */
+  var touchVibrate: Boolean
+    get() = sp.getBoolean(KEY_TOUCH_VIBRATE, true)
+    set(value) = sp.edit { putBoolean(KEY_TOUCH_VIBRATE, value) }
+
+  /** The library's order: SORT_TITLE, SORT_RECENT or SORT_PLAYED; the favourites come first in each. */
+  var librarySort: String
+    get() = sp.getString(KEY_LIBRARY_SORT, SORT_TITLE) ?: SORT_TITLE
+    set(value) = sp.edit { putString(KEY_LIBRARY_SORT, value) }
+
   /** The library's note recommending a Turnip driver was shown (once: GpuDriverHelper.turnipRecommended). */
   var turnipNoteShown: Boolean
     get() = sp.getBoolean(KEY_TURNIP_NOTE, false)
@@ -243,6 +258,12 @@ class AppPrefs(context: Context) {
     private const val KEY_PREVIOUS_MIGRATED = "previous_version_migrated"
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_CONSOLE_TIMING = "console_timing"
+    private const val KEY_SHOW_DEVICE = "show_device"
+    private const val KEY_TOUCH_VIBRATE = "touch_vibrate"
+    private const val KEY_LIBRARY_SORT = "library_sort"
+    const val SORT_TITLE = "title"
+    const val SORT_RECENT = "recent"
+    const val SORT_PLAYED = "played"
     private const val KEY_THEME = "app_theme"
     private const val KEY_TURNIP_NOTE = "turnip_note_shown"
     const val THEME_SYSTEM = "system"

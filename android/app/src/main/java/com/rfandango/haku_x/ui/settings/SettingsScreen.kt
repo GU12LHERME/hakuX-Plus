@@ -86,6 +86,8 @@ fun SettingsScreen(
   var prebuildShaders by remember { mutableStateOf(prefs.prebuildShaders) }
   var consoleTiming by remember { mutableStateOf(prefs.consoleTiming) }
   var showFps by remember { mutableStateOf(prefs.showFps) }
+  var showDevice by remember { mutableStateOf(prefs.showDevice) }
+  var touchVibrate by remember { mutableStateOf(prefs.touchVibrate) }
   var showHitches by remember { mutableStateOf(prefs.showHitches) }
   var scale by remember { mutableIntStateOf(prefs.renderScale) }
   var aspect by remember { mutableStateOf(prefs.aspectRatio) }
@@ -173,6 +175,12 @@ fun SettingsScreen(
         supportingContent = { Text(stringResource(R.string.settings_overlay_desc)) },
         modifier = Modifier.clickable(onClick = onEditControls),
       )
+      SwitchItem(
+        title = stringResource(R.string.settings_touch_vibrate),
+        summary = stringResource(R.string.settings_touch_vibrate_desc),
+        checked = touchVibrate,
+        onChange = { touchVibrate = it; prefs.touchVibrate = it },
+      )
       ListItem(
         headlineContent = { Text(stringResource(R.string.controllers_title)) },
         supportingContent = { Text(stringResource(R.string.controllers_settings_desc)) },
@@ -212,6 +220,14 @@ fun SettingsScreen(
         checked = showFps,
         onChange = { showFps = it; prefs.showFps = it },
       )
+      if (showFps) {
+        SwitchItem(
+          title = stringResource(R.string.settings_show_device),
+          summary = stringResource(R.string.settings_show_device_desc),
+          checked = showDevice,
+          onChange = { showDevice = it; prefs.showDevice = it },
+        )
+      }
       if (BuildConfig.DEBUG) {
         SwitchItem(
           title = stringResource(R.string.settings_show_hitches),

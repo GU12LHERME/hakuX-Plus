@@ -3,6 +3,7 @@ package com.rfandango.haku_x
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.graphics.Typeface
 import android.hardware.input.InputManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -40,6 +42,7 @@ import com.rfandango.haku_x.data.ModCatalog
 import com.rfandango.haku_x.data.ModChoices
 import com.rfandango.haku_x.data.ModRun
 import com.rfandango.haku_x.data.Network
+import com.rfandango.haku_x.data.PlayLog
 import com.rfandango.haku_x.data.PlayerSlot
 import com.rfandango.haku_x.data.RunSettings
 import com.rfandango.haku_x.data.SaveStateStore
@@ -88,6 +91,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         if (s[1] > 0f && s[2] > 2f * s[1]) {
           text += " *" /* the last frame took over twice the average */
         }
+        if (deviceOn) text += deviceLine()
         fpsView?.text = text
       }
       hitchView?.takeIf { hitchesOn }?.let { v ->
@@ -101,6 +105,27 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       }
       fpsHandler.postDelayed(this, FPS_INTERVAL_MS)
     }
+  }
+
+  /** The battery's temperature and charge after the frame rate ("show_device"), read every few seconds. */
+  private var deviceOn = false
+  private var deviceText = ""
+  private var deviceRead = 0L
+
+  private fun deviceLine(): String {
+    val now = SystemClock.uptimeMillis()
+    if (deviceRead == 0L || now - deviceRead > DEVICE_READ_MS) {
+      deviceRead = now
+      val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+      val temp = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+      val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+      val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+      deviceText = buildString {
+        if (temp > 0) append("  |  %.0f\u00B0C".format(temp / 10f))
+        if (level >= 0 && scale > 0) append("  |  ${level * 100 / scale}%")
+      }
+    }
+    return deviceText
   }
 
   /* A game that can't run here: the GPU driver lacks what the HLE GPU needs,
@@ -202,6 +227,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun restartGame() {
     if (relaunchStarted) return
     relaunchStarted = true
+    countPlay(running = false)
     RelaunchActivity.heldFrame(this).delete()
     startActivity(
       Intent(this, RelaunchActivity::class.java)
@@ -351,7 +377,23 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (nativePaused != want) {
       nativePaused = want
       nativeSetPaused(want)
+      countPlay(running = !want)
     }
+  }
+
+  /** The game's time (PlayLog): since when it runs uncounted, 0 while it's stopped. */
+  private var playingSince = 0L
+
+  private val playRunnable = Runnable { countPlay(running = true) }
+
+  /** The time run so far goes in the log: as the game stops, and each minute (the process may be killed). */
+  private fun countPlay(running: Boolean) {
+    val now = SystemClock.elapsedRealtime()
+    val ran = if (playingSince != 0L) now - playingSince else 0L
+    playingSince = if (running) now else 0L
+    fpsHandler.removeCallbacks(playRunnable)
+    if (running) fpsHandler.postDelayed(playRunnable, PLAY_COUNT_MS)
+    if (ran > 0 && !dashboard) PlayLog.add(this, gameKey(), ran)
   }
 
   /**
@@ -435,6 +477,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   fun restartInto(path: String) {
     if (relaunchStarted) return
     relaunchStarted = true
+    countPlay(running = false)
     Log.i(TAG, "savestate: starting the core again into $path")
     val uri = discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI)
     startActivity(
@@ -459,7 +502,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     syncPause() /* where it stopped (onPause), unless the menu is open */
     hideSystemBars()
     val prefs = getSharedPreferences("x1box_prefs", Context.MODE_PRIVATE)
-    fpsOn = prefs.getBoolean("show_fps", true)
+    fpsOn = fpsChoice ?: prefs.getBoolean("show_fps", true)
+    deviceOn = AppPrefs(this).showDevice
+    onScreenController?.vibrate = AppPrefs(this).touchVibrate
     hitchesOn = BuildConfig.DEBUG && prefs.getBoolean(PREF_SHOW_HITCHES, true)
     fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
     if (!hitchesOn) hitchView?.visibility = View.GONE
@@ -762,17 +807,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    */
   private fun showMenu() {
     if (editorBar != null) return
-    val shown = controlsShown ?: !hasGamepad()
     /* savestates: push-buffer mode only (native/state) */
     val states = nativeStatesAvailable()
-    val items = mutableListOf<Pair<String, () -> Unit>>(
-      getString(R.string.overlay_menu_edit) to ::editControls,
-      getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to {
-        controlsShown = !shown
-        updateControllerVisibility()
-      },
-      getString(R.string.overlay_menu_controllers) to ::showPlayers,
-    )
+    val items = mutableListOf<Pair<String, () -> Unit>>()
     if (states) {
       items += getString(R.string.overlay_menu_save_state) to { saveStates.showSlots(save = true) }
       items += getString(R.string.overlay_menu_load_state) to { saveStates.showSlots(save = false) }
@@ -781,12 +818,60 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
     items += getString(R.string.overlay_menu_screenshot) to ::takeScreenshot
+    items += getString(R.string.settings_section_controls) to ::showControlsMenu
+    items += getString(if (fpsOn) R.string.overlay_menu_fps_hide else R.string.overlay_menu_fps_show) to ::toggleFps
+    items += getString(R.string.overlay_menu_restart) to ::askRestart
+    if (states) {
+      items += getString(R.string.overlay_menu_save_exit) to {
+        saveStates.save(SaveStateStore.EXIT_SLOT) { exitGame() }
+      }
+    }
     val exit = if (launchedExternally) R.string.overlay_menu_exit_frontend else R.string.overlay_menu_exit
     items += getString(exit) to ::exitGame
     showMenuDialog(
       AlertDialog.Builder(this)
         .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
         .setNegativeButton(R.string.overlay_menu_resume, null)
+    )
+  }
+
+  /** The menu's Controls: the on-screen controller's layout, shown or hidden, and the physical ones' players. */
+  private fun showControlsMenu() {
+    val shown = controlsShown ?: !hasGamepad()
+    val items = listOf<Pair<String, () -> Unit>>(
+      getString(R.string.overlay_menu_edit) to ::editControls,
+      getString(if (shown) R.string.overlay_menu_hide else R.string.overlay_menu_show) to {
+        controlsShown = !shown
+        updateControllerVisibility()
+      },
+      getString(R.string.overlay_menu_controllers) to ::showPlayers,
+    )
+    showMenuDialog(
+      AlertDialog.Builder(this)
+        .setTitle(R.string.settings_section_controls)
+        .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+        .setNegativeButton(android.R.string.cancel, null)
+    )
+  }
+
+  /** The frame rate shown or hidden at once, for the rest of this run (from then on: the settings). */
+  private var fpsChoice: Boolean? = null
+
+  private fun toggleFps() {
+    fpsOn = !fpsOn
+    fpsChoice = fpsOn
+    fpsView?.visibility = if (fpsOn) View.VISIBLE else View.GONE
+    fpsHandler.removeCallbacks(fpsRunnable)
+    if (fpsOn || hitchesOn) fpsHandler.post(fpsRunnable)
+  }
+
+  private fun askRestart() {
+    showMenuDialog(
+      AlertDialog.Builder(this)
+        .setTitle(R.string.overlay_restart_title)
+        .setMessage(R.string.overlay_restart_text)
+        .setPositiveButton(R.string.overlay_menu_restart) { _, _ -> restartGame() }
+        .setNegativeButton(android.R.string.cancel, null)
     )
   }
 
@@ -888,6 +973,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
    * goes with the game.
    */
   private fun exitGame() {
+    countPlay(running = false)
     if (!launchedExternally) {
       startActivity(
         Intent(this, LauncherActivity::class.java)
@@ -941,6 +1027,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
   private fun startRelaunch() {
     if (relaunchStarted) return
     relaunchStarted = true
+    countPlay(running = false)
     val uri = discUri?.toString() ?: intent.getStringExtra(EXTRA_DVD_URI)
     startActivity(
       Intent(this, RelaunchActivity::class.java)
@@ -1157,6 +1244,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     private const val PAD_RTHUMB = 0x80
 
     private const val FPS_INTERVAL_MS = 500L
+    private const val PLAY_COUNT_MS = 60_000L
+    private const val DEVICE_READ_MS = 5_000L
     /** The FPS and stutter lines' update held back (OverlayPacer): tried again this soon. */
     private const val LINES_RETRY_MS = 50L
     private const val STATE_POLL_MS = 500L

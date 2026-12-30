@@ -314,7 +314,6 @@
   <string name="state_load_failed_title">Não é possível carregar o estado</string>
   <string name="state_delete">Excluir</string>
   <string name="state_delete_title">Excluir este estado?</string>
-  <string name="state_delete_message">O estado do espaço %1$d será excluído.</string>
   <string name="library_menu_load_state">Carregar estado</string>
   <string name="library_menu_mods">Mods e cheats</string>
   <string name="mods_title">Mods e cheats</string>
@@ -588,4 +587,32 @@
   <string name="xinput_ls_y">Analógico esquerdo, vertical</string>
   <string name="xinput_rs_x">Analógico direito, horizontal</string>
   <string name="xinput_rs_y">Analógico direito, vertical</string>
+
+  <!-- hakuX Plus -->
+  <string name="overlay_menu_save_exit">Salvar e sair</string>
+  <string name="overlay_menu_restart">Reiniciar o jogo</string>
+  <string name="overlay_restart_title">Reiniciar o jogo?</string>
+  <string name="overlay_restart_text">O que não foi salvo será perdido.</string>
+  <string name="overlay_menu_fps_show">Mostrar o contador de FPS</string>
+  <string name="overlay_menu_fps_hide">Ocultar o contador de FPS</string>
+  <string name="state_exit">Do Salvar e sair</string>
+  <string name="state_saving_exit">Salvando onde você parou…</string>
+  <string name="state_delete_which">“%1$s” será excluído.</string>
+  <string name="library_left_text">Você saiu deste jogo com Salvar e sair. Continuar de onde parou?</string>
+  <string name="library_left_continue">Continuar</string>
+  <string name="library_left_start">Do início</string>
+  <string name="library_favorite">Favorito</string>
+  <string name="library_menu_favorite">Adicionar aos favoritos</string>
+  <string name="library_menu_unfavorite">Remover dos favoritos</string>
+  <string name="library_menu_shortcut">Adicionar à tela inicial</string>
+  <string name="library_list_menu">Ordem e atualização</string>
+  <string name="library_sort_title">Por título</string>
+  <string name="library_sort_recent">Jogados recentemente</string>
+  <string name="library_sort_played">Mais jogados</string>
+  <string name="library_played_hours">%1$d h %2$d min</string>
+  <string name="library_played_minutes">%1$d min</string>
+  <string name="settings_touch_vibrate">Vibrar ao tocar</string>
+  <string name="settings_touch_vibrate_desc">Uma vibração leve ao apertar um botão na tela. Segue a vibração ao toque do celular.</string>
+  <string name="settings_show_device">Temperatura e bateria</string>
+  <string name="settings_show_device_desc">Ao lado dos FPS: a temperatura e a carga da bateria.</string>
 </resources>

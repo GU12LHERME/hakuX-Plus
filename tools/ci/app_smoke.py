@@ -235,6 +235,30 @@ def main():
     sh("input keyevent BACK")
     alive()
 
+    tap(wait("Outro disco"), ms=900)
+    tap("Adicionar aos favoritos")
+    order = [t for t in texts() if t in ("Outro disco", "Disco de teste")]
+    if order[:1] != ["Outro disco"]:
+        fail(f"a favourite should come first: {order}")
+    tap("Ordem e atualiza\u00e7\u00e3o")
+    show("the list's menu")
+    tap("Jogados recentemente")
+    show("library, a favourite")
+    print("play log:", sh(f"cat /data/data/{PKG}/files/play_log.json", check=False))
+    tap(wait("Outro disco"), ms=900)
+    tap("Adicionar \u00e0 tela inicial")
+    time.sleep(2)
+    show("the home screen's question")
+    tap("Add to home screen|Add automatically|Add")
+    time.sleep(2)
+    pinned = sh(f"dumpsys shortcut | grep -A3 'game:{OWN}'", check=False)
+    print(pinned[:600])
+    if "game:" not in pinned:
+        fail("no shortcut")
+    sh(f"am start -n {PKG}/com.rfandango.haku_x.LauncherActivity")
+    wait("Outro disco")
+    alive()
+
     crash = sh("logcat -d -b crash", check=False)
     if PKG in crash:
         fail("something crashed")

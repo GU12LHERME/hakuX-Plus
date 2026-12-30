@@ -11,6 +11,7 @@ import android.graphics.RenderNode
 import android.os.Build
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -538,8 +539,16 @@ class OnScreenController @JvmOverloads constructor(
     }
   }
 
+  /** Buttons answer with the phone's touch feedback (AppPrefs.touchVibrate). */
+  var vibrate = false
+
+  private fun tick() {
+    if (vibrate) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+  }
+
   private fun press(id: ControlId, pointer: Int) {
     held[id] = pointer
+    tick()
     buttonOf(id)?.let { listener?.onButtonPressed(it) }
   }
 
@@ -598,6 +607,7 @@ class OnScreenController @JvmOverloads constructor(
   private fun setDpad(bits: Int) {
     val changed = bits xor dpadBits
     if (changed == 0) return
+    if (changed and bits != 0) tick()
     for ((bit, button) in DPAD_BUTTONS) {
       if (changed and bit != 0) {
         if (bits and bit != 0) listener?.onButtonPressed(button) else listener?.onButtonReleased(button)

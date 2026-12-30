@@ -132,6 +132,13 @@ jobs:
     with:
       run: ${{ github.run_id }}
 
+  # what an emulated Android can't show: the core running (its outcome doesn't hold a release)
+  core:
+    needs: build
+    uses: ./.github/workflows/core-test.yml
+    with:
+      run: ${{ github.run_id }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, app]

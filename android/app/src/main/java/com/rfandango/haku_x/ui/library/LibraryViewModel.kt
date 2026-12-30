@@ -13,22 +13,25 @@ import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.DiscInfoCache
 import com.rfandango.haku_x.data.Game
+import com.rfandango.haku_x.data.GameOverrides
 import com.rfandango.haku_x.data.GameScanner
+import com.rfandango.haku_x.data.PlayLog
+import com.rfandango.haku_x.data.PlayRecord
 import com.rfandango.haku_x.data.Storage
 import com.rfandango.haku_x.data.XisoConverter
 import com.rfandango.haku_x.data.hdd.Dashboard
 import com.rfandango.haku_x.data.hdd.HddStore
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** The dashboard's install from the library: done of total bytes, what it is at; finished, with error or not. */
 data class DashboardInstall(
@@ -49,6 +52,10 @@ data class LibraryState(
   /** By title: the disc's own, else the file's name. */
   val games: List<Game> = emptyList(),
   val query: String = "",
+  /** AppPrefs.librarySort: by title, by the last time played or by the time played; favourites first. */
+  val sort: String = AppPrefs.SORT_TITLE,
+  /** The games' history, by game key (keyOf). */
+  val plays: Map<String, PlayRecord> = emptyMap(),
   /** What the discs read so far say (ID, regions, icon), by the game's URI. */
   val info: Map<Uri, DiscInfo> = emptyMap(),
   /** The discs' icons, decoded (LibraryViewModel.loadIcons), by the game's URI. */
@@ -62,9 +69,30 @@ data class LibraryState(
 ) {
   val visibleGames: List<Game>
     get() {
-      val shown = distinctTitles(onePerDisc())
+      val shown = ordered(distinctTitles(onePerDisc()))
       return if (query.isBlank()) shown else shown.filter { it.title.contains(query.trim(), ignoreCase = true) }
     }
+
+  /** The key a game's settings, states, mods and history go by. */
+  fun keyOf(game: Game): String =
+    info[game.uri].let { GameOverrides.gameKey(it?.titleId ?: 0L, it?.version ?: 0L, game.relativePath) }
+
+  fun playOf(game: Game): PlayRecord = plays[keyOf(game)] ?: PlayRecord()
+
+  /** By title already: the favourites first, and the last or the most played before the rest. */
+  private fun ordered(shown: List<Game>): List<Game> {
+    if (plays.isEmpty()) return shown
+    val play = shown.associateWith(::playOf)
+    return shown.sortedWith(
+      compareByDescending<Game> { play.getValue(it).favorite }.thenByDescending {
+        when (sort) {
+          AppPrefs.SORT_RECENT -> play.getValue(it).last
+          AppPrefs.SORT_PLAYED -> play.getValue(it).played
+          else -> 0L
+        }
+      }
+    )
+  }
 
   /**
    * One card per disc (its title ID and certificate version: one title's
@@ -136,7 +164,19 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     if (prefs.gamesFolders != scannedFolders) {
       refresh()
     }
-    _state.update { it.copy(dashboard = Dashboard.installed(hddRoot)) }
+    _state.update {
+      it.copy(dashboard = Dashboard.installed(hddRoot), sort = prefs.librarySort, plays = PlayLog.all(getApplication()))
+    }
+  }
+
+  fun setSort(sort: String) {
+    prefs.librarySort = sort
+    _state.update { it.copy(sort = sort) }
+  }
+
+  fun setFavorite(key: String, on: Boolean) {
+    PlayLog.setFavorite(getApplication(), key, on)
+    _state.update { it.copy(plays = PlayLog.all(getApplication())) }
   }
 
   /** The dashboard's files from the zip at uri onto C: (the library's dashboard button, none installed). */

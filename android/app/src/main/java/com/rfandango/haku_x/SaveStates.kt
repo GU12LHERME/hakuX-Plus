@@ -67,11 +67,13 @@ class SaveStates(
     }
   }
 
-  fun save(slot: Int) {
+  /** Saves into slot; then, once it's written, instead of a word about it (Save and exit's exit). */
+  fun save(slot: Int, then: (() -> Unit)? = null) {
     store.prepare()
+    val busy = if (then != null) activity.getString(R.string.state_saving_exit) else activity.getString(R.string.state_saving, slot)
     val progress = showDialog(
       AlertDialog.Builder(activity)
-        .setView(BusyView(activity, activity.getString(R.string.state_saving, slot)).view)
+        .setView(BusyView(activity, busy).view)
         .setCancelable(false)
     )
     Thread {
@@ -94,6 +96,10 @@ class SaveStates(
               runCatching { store.thumb(slot).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
             }
             activity.runOnUiThread {
+              if (then != null) {
+                then()
+                return@runOnUiThread
+              }
               progress.dismiss()
               Toast.makeText(activity, activity.getString(R.string.state_saved, slot), Toast.LENGTH_SHORT).show()
             }
@@ -130,7 +136,7 @@ class SaveStates(
     showDialog(
       AlertDialog.Builder(activity)
         .setTitle(R.string.state_delete_title)
-        .setMessage(activity.getString(R.string.state_delete_message, slot))
+        .setMessage(activity.getString(R.string.state_delete_which, SaveStateStore.label(activity, slot)))
         .setPositiveButton(R.string.state_delete) { _, _ ->
           store.delete(slot)
           onDeleted()
@@ -172,7 +178,7 @@ class SaveStates(
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         setPadding(dp(16), 0, 0, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        text = activity.getString(R.string.state_slot, slot) + "\n" +
+        text = SaveStateStore.label(activity, slot) + "\n" +
           if (file.exists()) format.format(Date(file.lastModified())) else activity.getString(R.string.state_empty)
       }
       row.addView(image)

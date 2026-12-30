@@ -2,6 +2,7 @@ package com.rfandango.haku_x.data
 
 import android.content.Context
 import android.util.Log
+import com.rfandango.haku_x.R
 import java.io.File
 import java.security.MessageDigest
 
@@ -26,8 +27,11 @@ class SaveStateStore(context: Context, gameKey: String, discUri: String? = null)
   fun state(slot: Int) = File(dir, "slot$slot.hxs")
   fun thumb(slot: Int) = File(dir, "slot$slot.jpg")
 
-  /** The slots holding a state. */
-  fun saved(): List<Int> = (1..SLOTS).filter { state(it).isFile }
+  /** The slots holding a state, "Save and exit"'s first. */
+  fun saved(): List<Int> = (EXIT_SLOT..SLOTS).filter { state(it).isFile }
+
+  /** The state left by Save and exit, when nothing was played since (last: the game's last time played). */
+  fun leftAt(last: Long): Boolean = state(EXIT_SLOT).let { it.isFile && it.lastModified() + 2000 >= last }
 
   /** Where a slot's files go (made on first use). */
   fun prepare() {
@@ -64,6 +68,13 @@ class SaveStateStore(context: Context, gameKey: String, discUri: String? = null)
 
   companion object {
     const val SLOTS = 10
+    /** The menu's Save and exit keeps its state apart from the user's ten. */
+    const val EXIT_SLOT = 0
+
+    /** A slot as the lists name it. */
+    fun label(context: Context, slot: Int): String =
+      if (slot == EXIT_SLOT) context.getString(R.string.state_exit) else context.getString(R.string.state_slot, slot)
+
     private const val TAG = "hakuX-library"
 
     /** The slot a state file is (state's slot<N>.hxs), or null. */

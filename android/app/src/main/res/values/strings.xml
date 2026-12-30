@@ -313,7 +313,6 @@
   <string name="state_load_failed_title">The state can\'t be loaded</string>
   <string name="state_delete">Delete</string>
   <string name="state_delete_title">Delete this state?</string>
-  <string name="state_delete_message">The state in slot %1$d will be deleted.</string>
   <string name="library_menu_load_state">Load state</string>
   <string name="library_menu_mods">Mods &amp; cheats</string>
   <string name="mods_title">Mods &amp; cheats</string>
@@ -587,4 +586,32 @@
   <string name="xinput_ls_y">Left stick, vertical</string>
   <string name="xinput_rs_x">Right stick, horizontal</string>
   <string name="xinput_rs_y">Right stick, vertical</string>
+
+  <!-- hakuX Plus -->
+  <string name="overlay_menu_save_exit">Save and exit</string>
+  <string name="overlay_menu_restart">Restart the game</string>
+  <string name="overlay_restart_title">Restart the game?</string>
+  <string name="overlay_restart_text">What wasn\'t saved is lost.</string>
+  <string name="overlay_menu_fps_show">Show the frame rate</string>
+  <string name="overlay_menu_fps_hide">Hide the frame rate</string>
+  <string name="state_exit">From Save and exit</string>
+  <string name="state_saving_exit">Saving where you are…</string>
+  <string name="state_delete_which">“%1$s” will be deleted.</string>
+  <string name="library_left_text">You left this game with Save and exit. Go on from there?</string>
+  <string name="library_left_continue">Go on</string>
+  <string name="library_left_start">Start over</string>
+  <string name="library_favorite">Favorite</string>
+  <string name="library_menu_favorite">Add to favorites</string>
+  <string name="library_menu_unfavorite">Remove from favorites</string>
+  <string name="library_menu_shortcut">Add to the home screen</string>
+  <string name="library_list_menu">Order and refresh</string>
+  <string name="library_sort_title">By title</string>
+  <string name="library_sort_recent">By last played</string>
+  <string name="library_sort_played">By time played</string>
+  <string name="library_played_hours">%1$d h %2$d min</string>
+  <string name="library_played_minutes">%1$d min</string>
+  <string name="settings_touch_vibrate">Vibrate on touch</string>
+  <string name="settings_touch_vibrate_desc">A light vibration as an on-screen button is pressed. Follows the phone\'s touch feedback.</string>
+  <string name="settings_show_device">Temperature and battery</string>
+  <string name="settings_show_device_desc">Beside the frame rate: the battery\'s temperature and charge.</string>
 </resources>

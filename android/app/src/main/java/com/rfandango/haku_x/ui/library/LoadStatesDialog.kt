@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.rfandango.haku_x.R
@@ -80,7 +81,7 @@ fun LoadStatesDialog(
             ) {
               Thumbnail(store, slot)
               Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(stringResource(R.string.state_slot, slot), style = MaterialTheme.typography.titleSmall)
+                Text(SaveStateStore.label(LocalContext.current, slot), style = MaterialTheme.typography.titleSmall)
                 Text(
                   format.format(Date(store.state(slot).lastModified())),
                   style = MaterialTheme.typography.bodySmall,
@@ -100,7 +101,7 @@ fun LoadStatesDialog(
   deleting?.let { slot ->
     ConfirmDialog(
       title = stringResource(R.string.state_delete_title),
-      text = stringResource(R.string.state_delete_message, slot),
+      text = stringResource(R.string.state_delete_which, SaveStateStore.label(LocalContext.current, slot)),
       confirm = stringResource(R.string.common_delete),
       onConfirm = {
         store.delete(slot)

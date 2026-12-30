@@ -2,6 +2,7 @@ package com.rfandango.haku_x.ui.library
 
 import android.content.res.Configuration
 import android.net.Uri
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,7 +34,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -44,6 +49,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -104,10 +111,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.data.DiscInfo
 import com.rfandango.haku_x.data.Game
 import com.rfandango.haku_x.data.GameOverrides
+import com.rfandango.haku_x.data.PlayRecord
 import com.rfandango.haku_x.data.SaveStateStore
+import com.rfandango.haku_x.data.Shortcuts
 import com.rfandango.haku_x.data.Updates
 import com.rfandango.haku_x.data.XisoConverter
 import com.rfandango.haku_x.ui.common.ConfirmDialog
@@ -168,10 +178,7 @@ fun LibraryScreen(
             )
           }
         }
-        // the folders listed again, as a pull does (a controller can't pull)
-        IconButton(onClick = vm::refresh, modifier = Modifier.padding(start = 4.dp)) {
-          Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.library_refresh))
-        }
+        ListMenu(state.sort, vm::setSort, vm::refresh)
         IconButton(onClick = onOpenSettings) {
           Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title))
         }
@@ -190,7 +197,7 @@ fun LibraryScreen(
             TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_games_folder_title)) }
           }
           games.isEmpty() -> Message(stringResource(R.string.library_empty_games))
-          else -> GameList(games, state.info, state.icons, onLaunch, onGameSettings, onLoadState, onMods, vm::askConvert)
+          else -> GameList(games, state, vm::setFavorite, onLaunch, onGameSettings, onLoadState, onMods, vm::askConvert)
         }
       }
     }
@@ -273,14 +280,18 @@ private fun DashboardInstallDialog(j: DashboardInstall, onStart: () -> Unit, onD
 @Composable
 private fun GameList(
   games: List<Game>,
-  info: Map<Uri, DiscInfo>,
-  icons: Map<Uri, ImageBitmap>,
+  state: LibraryState,
+  onFavorite: (key: String, on: Boolean) -> Unit,
   onLaunch: (Game) -> Unit,
   onGameSettings: (Game, DiscInfo?) -> Unit,
   onLoadState: (Game, SaveStateStore, Int) -> Unit,
   onMods: (Game, DiscInfo) -> Unit,
   onConvert: (Game) -> Unit,
 ) {
+  val info = state.info
+  val icons = state.icons
+  // A game left with Save and exit, tapped: go on from there, or start it over?
+  var leftFor by remember { mutableStateOf<Pair<Game, SaveStateStore>?>(null) }
   // The game whose long-press menu is open.
   var menuFor by remember { mutableStateOf<Uri?>(null) }
   // The game whose savestates are listed (the menu's Load state), with its store.
@@ -303,6 +314,9 @@ private fun GameList(
   ) {
     items(games, key = { it.uri.toString() }) { game ->
       val disc = info[game.uri]
+      val key = remember(game, disc) { state.keyOf(game) }
+      val play = state.plays[key]
+      val left = { SaveStateStore(context, key, game.uri.toString()).takeIf { it.leftAt(play?.last ?: 0L) } }
       var focused by remember { mutableStateOf(false) }
       Box {
         Row(
@@ -319,7 +333,10 @@ private fun GameList(
               true
             }
             .combinedClickable(
-              onClick = { onLaunch(game) },
+              onClick = {
+                val store = left()
+                if (store != null) leftFor = game to store else onLaunch(game)
+              },
               onLongClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 menuFor = game.uri
@@ -340,13 +357,20 @@ private fun GameList(
             if (disc != null && disc.titleId != 0L) {
               IdLine(disc, idStyle)
             }
+            if (play != null && play.last > 0L) {
+              Text(playedLine(play), style = SMALL_PRINT.copy(color = colors.onSurfaceVariant), modifier = Modifier.padding(top = 2.dp))
+            }
+          }
+          if (play?.favorite == true) {
+            Icon(
+              Icons.Filled.Star,
+              contentDescription = stringResource(R.string.library_favorite),
+              tint = colors.primary,
+              modifier = Modifier.size(20.dp),
+            )
           }
         }
         if (menuFor == game.uri) {
-          // the key its settings use: its savestates' (SaveStateStore) and its mods' (mods/)
-          val key = remember(game.uri, disc) {
-            GameOverrides.gameKey(disc?.titleId ?: 0L, disc?.version ?: 0L, game.relativePath)
-          }
           val store = remember(key) { SaveStateStore(context, key, game.uri.toString()) }
           val hasStates = remember(store) { store.saved().isNotEmpty() }
           DropdownMenu(expanded = true, onDismissRequest = { menuFor = null }) {
@@ -366,6 +390,25 @@ private fun GameList(
                 onClick = {
                   menuFor = null
                   statesFor = game to store
+                },
+              )
+            }
+            val favorite = play?.favorite == true
+            DropdownMenuItem(
+              text = { Text(stringResource(if (favorite) R.string.library_menu_unfavorite else R.string.library_menu_favorite)) },
+              leadingIcon = { Icon(Icons.Filled.Favorite, contentDescription = null) },
+              onClick = {
+                menuFor = null
+                onFavorite(key, !favorite)
+              },
+            )
+            if (remember { Shortcuts.supported(context) }) {
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_menu_shortcut)) },
+                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                onClick = {
+                  menuFor = null
+                  Shortcuts.pin(context, key, game, icons[game.uri]?.asAndroidBitmap())
                 },
               )
             }
@@ -396,6 +439,28 @@ private fun GameList(
       }
     }
   }
+  leftFor?.let { (game, store) ->
+    AlertDialog(
+      onDismissRequest = { leftFor = null },
+      title = { Text(game.title) },
+      text = { Text(stringResource(R.string.library_left_text)) },
+      confirmButton = {
+        TextButton(
+          modifier = Modifier.focusRequester(rememberFocusOnShow()),
+          onClick = {
+            leftFor = null
+            onLoadState(game, store, SaveStateStore.EXIT_SLOT)
+          },
+        ) { Text(stringResource(R.string.library_left_continue)) }
+      },
+      dismissButton = {
+        TextButton(onClick = {
+          leftFor = null
+          onLaunch(game)
+        }) { Text(stringResource(R.string.library_left_start)) }
+      },
+    )
+  }
   statesFor?.let { (game, store) ->
     LoadStatesDialog(
       title = game.title,
@@ -407,6 +472,61 @@ private fun GameList(
       onDismiss = { statesFor = null },
     )
   }
+}
+
+/** The list's own menu: its order, and the folders listed again, as a pull does (a controller can't pull). */
+@Composable
+private fun ListMenu(sort: String, onSort: (String) -> Unit, onRefresh: () -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { open = true }, modifier = Modifier.padding(start = 4.dp)) {
+      Icon(Icons.AutoMirrored.Filled.List, contentDescription = stringResource(R.string.library_list_menu))
+    }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      for ((value, label) in SORTS) {
+        DropdownMenuItem(
+          text = { Text(stringResource(label)) },
+          leadingIcon = {
+            if (value == sort) Icon(Icons.Filled.Check, contentDescription = null) else Spacer(Modifier.size(24.dp))
+          },
+          onClick = {
+            open = false
+            onSort(value)
+          },
+        )
+      }
+      HorizontalDivider()
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.library_refresh)) },
+        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+        onClick = {
+          open = false
+          onRefresh()
+        },
+      )
+    }
+  }
+}
+
+private val SORTS = listOf(
+  AppPrefs.SORT_TITLE to R.string.library_sort_title,
+  AppPrefs.SORT_RECENT to R.string.library_sort_recent,
+  AppPrefs.SORT_PLAYED to R.string.library_sort_played,
+)
+
+/** "Yesterday · 3 h 20 min": the last time played and the time in all. */
+@Composable
+private fun playedLine(play: PlayRecord): String {
+  val day = DateUtils.getRelativeTimeSpanString(
+    play.last, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE,
+  ).toString().replaceFirstChar { it.titlecase() }
+  val minutes = play.played / 60_000
+  val time = if (minutes >= 60) {
+    stringResource(R.string.library_played_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
+  } else {
+    stringResource(R.string.library_played_minutes, minutes.toInt())
+  }
+  return "$day \u00B7 $time"
 }
 
 /**
