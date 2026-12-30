@@ -27,12 +27,14 @@ android {
   ndkVersion = "29.0.14206865"
 
   defaultConfig {
-    applicationId = "com.rfandango.haku_x"
+    // hakuX Plus, a fork: its own id, so it installs beside hakuX (the code keeps
+    // hakuX's namespace, which the core's JNI names).
+    applicationId = "io.github.gu12lherme.hakuxplus"
     minSdk = 28
     targetSdk = 36
 
-    versionCode = 9
-    versionName = "1.3.0"
+    versionCode = 1001
+    versionName = "1.3.0-plus.1"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
@@ -57,7 +59,7 @@ android {
   buildTypes {
     debug {
       applicationIdSuffix = ".debug"
-      resValue("string", "app_name", "hakuX Debug")
+      resValue("string", "app_name", "hakuX Plus Debug")
       ndk {
         debugSymbolLevel = "NONE"
       }
@@ -74,7 +76,7 @@ android {
       )
     }
     release {
-      resValue("string", "app_name", "hakuX")
+      resValue("string", "app_name", "hakuX Plus")
       isMinifyEnabled = true
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -1,0 +1,136 @@
+# hakuX Plus's APK: the native core and the app, built from this repository.
+# Every push to "plus" leaves the APK as the run's artifact; a tag "v*" also
+# publishes it as a release, which the app's updater reads (data/Updates.kt).
+name: Build APK
+
+on:
+  push:
+    branches: [plus]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK: 29.0.14206865
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: FEX (the CPU's JIT)
+        run: |
+          git submodule update --init --depth 1 external/fex
+          git -C external/fex submodule update --init --depth 1 External/fmt External/range-v3 \
+            External/rpmalloc External/unordered_dense External/xxhash Source/Common/cpp-optparse
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" "ndk;$NDK" > /dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+          sudo apt-get install -y -q ninja-build ccache > /dev/null
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/nc-deps
+          key: nc-deps-${{ hashFiles('tools/native/fetch-deps.sh', 'tools/native/*.patch') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+
+      - name: The core's third-party sources
+        run: tools/native/fetch-deps.sh ~/nc-deps
+
+      - name: Host tests
+        run: |
+          cmake -S tests/hle -B build/hle-tests -G Ninja > /dev/null
+          ninja -C build/hle-tests 2>&1 | tee build/host.log
+          (cd build/hle-tests && ctest --output-on-failure) 2>&1 | tee -a build/host.log
+
+      - name: Native core
+        run: |
+          set -o pipefail
+          cmake -S native -B build/native/core -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DNC_DEPS="$HOME/nc-deps" 2>&1 | tee build/native.log
+          ninja -C build/native/core hakuxcore 2>&1 | tee -a build/native.log
+          bash tools/native/app-libs.sh
+
+      - name: Signing key
+        env:
+          B64: ${{ secrets.PLUS_KEYSTORE_B64 }}
+          STORE: ${{ secrets.PLUS_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.PLUS_KEY_ALIAS }}
+          KEY: ${{ secrets.PLUS_KEY_PASSWORD }}
+        run: |
+          if [ -n "$B64" ]; then
+            echo "$B64" | base64 -d > "$RUNNER_TEMP/plus.jks"
+            f="$RUNNER_TEMP/plus.jks" s="$STORE" a="$ALIAS" k="$KEY"
+          else
+            f="$PWD/android/signing/hakux-plus-public.jks" s=hakuxplus a=hakuxplus k=hakuxplus
+          fi
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$f" "$s" "$a" "$k" > android/key.properties
+
+      - name: App
+        run: |
+          set -o pipefail
+          cd android
+          ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" --no-daemon --console=plain \
+            testReleaseUnitTest assembleRelease 2>&1 | tee ../build/app.log
+          mkdir -p ../out
+          v=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk "../out/hakuX-Plus-$v.apk"
+          ls -la ../out
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "../out/hakuX-Plus-$v.apk"
+
+      - name: What went wrong
+        if: failure()
+        run: |
+          cat build/*.log 2>/dev/null | grep -aE '(^e: |error:|Error:|FAILED|FAILURE|fatal|undefined symbol|What went wrong|^> .*(fail|not))' -A3 \
+            | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
+          tail -n 60 build/*.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hakuX-Plus-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hakuX-Plus-apk
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk '/^## /{n++} n==1' CHANGELOG-PLUS.md | tail -n +2 > notes.md
+          gh release create "$GITHUB_REF_NAME" out/*.apk --title "hakuX Plus ${GITHUB_REF_NAME#v}" --notes-file notes.md
