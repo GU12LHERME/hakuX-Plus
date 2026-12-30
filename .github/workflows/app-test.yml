@@ -12,7 +12,7 @@ on:
         default: ''
   push:
     branches: [plus]
-    paths: ['tools/ci/**', '.github/workflows/app-test.yml']
+    paths: ['tools/ci/app_*', '.github/workflows/app-test.yml']
 
 permissions:
   contents: read

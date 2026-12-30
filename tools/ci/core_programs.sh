@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# nxdk's samples as Xbox disc images: core_programs.sh <out folder>
+set -euo pipefail
+out=$(mkdir -p "$1" && cd "$1" && pwd)
+sudo apt-get update -q > /dev/null
+sudo apt-get install -y -q clang lld llvm flex bison make cmake > /dev/null
+work=$(mktemp -d)
+git clone -q --depth 1 --recurse-submodules --shallow-submodules https://github.com/XboxDev/nxdk.git "$work/nxdk"
+cd "$work/nxdk"
+git log -1 --format='nxdk %H %ad'
+ls samples
+export NXDK_DIR=$PWD
+for s in hello triangle mesh sdl_gamepad audio; do
+  [ -d "samples/$s" ] || continue
+  echo "::group::$s"
+  if make -C "samples/$s" -j"$(nproc)" > "$work/$s.log" 2>&1; then
+    cp "$(ls samples/$s/*.iso | head -1)" "$out/$s.iso"
+  else
+    tail -30 "$work/$s.log"
+  fi
+  echo "::endgroup::"
+done
+ls -la "$out"
+[ -f "$out/hello.iso" ]
