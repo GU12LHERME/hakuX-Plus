@@ -58,5 +58,10 @@ jobs:
           echo "::error::the emulator didn't start"
           tail -60 emulator.log
           exit 1
+      - name: hakuX's own release, to compare
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R rfandango/hakuX -p '*.apk' -O official.apk
       - name: The app
-        run: python3 tools/ci/app_smoke.py out/*.apk
+        run: python3 tools/ci/app_smoke.py out/*.apk $(ls official.apk 2> /dev/null)

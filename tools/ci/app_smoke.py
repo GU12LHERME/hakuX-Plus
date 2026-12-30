@@ -238,12 +238,22 @@ def main():
     crash = sh("logcat -d -b crash", check=False)
     if PKG in crash:
         fail("something crashed")
-    print("the app works; now the core with a disc that is no game (what it says, not a test):")
+    print("the app works")
+    # the core isn't tested: the emulator's translation of arm64 stops in it. What it says beside
+    # hakuX's own release, when that is here, tells the emulator's limits from this build's faults.
+    core(PKG)
+    if len(sys.argv) > 2:
+        print(adb("install", "-r", sys.argv[2], timeout=300).strip())
+        core("com.rfandango.haku_x")
+
+
+def core(pkg):
+    print(f"--- the core of {pkg}")
     sh("logcat -c")
-    tap(wait("Outro disco"))
+    sh(f"am force-stop {pkg}")
+    print(sh(f"am start -W -n {pkg}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file:///sdcard/jogos/Outro disco.iso'", check=False))
     time.sleep(12)
-    show("the core")
-    print(sh("logcat -d | grep -E 'libhakuxcore|libSDL3|hakuX|hakux-|SDL  |dlopen|UnsatisfiedLink|Fatal signal|DEBUG  |AndroidRuntime: ' | grep -v uiautomator | cut -c1-300 | head -110", check=False))
+    print(sh("logcat -d | grep -E 'libhakuxcore|libSDL3|hakuX|hakux-|SDL  |dlopen|UnsatisfiedLink|Fatal signal|DEBUG  ' | cut -c1-300 | head -60", check=False))
 
 
 main()
