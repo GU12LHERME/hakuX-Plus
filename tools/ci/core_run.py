@@ -43,7 +43,7 @@ def run(name, iso, seconds=20):
     time.sleep(seconds)
     picture()
     print(sh("ps -A -o PID,RSS,PCPU,NAME | grep hakux"))
-    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | sed -n "1,2p;25,90p""))
+    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | sed -n 1,2p\;25,90p"))
 
 
 def nodes():
@@ -98,6 +98,44 @@ def session(name):
     print(sh("logcat -d -v brief | grep -E 'state|stop:|Fatal' | cut -c1-240 | head -30"))
 
 
+def text_pixels():
+    """Bright pixels in the screen's upper left quarter: nxdk's debugPrint text."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("L").crop((160, 60, 640, 360))
+    return sum(1 for p in im.getdata() if p > 160)
+
+
+def modded(name, iso):
+    """A mod of the user's on the program: its text's first letter becomes its end."""
+    import json, struct, tempfile
+    d = open(iso, "rb").read()
+    at = d.index(b"XBEH")
+    base, count, table = struct.unpack_from("<I", d, at + 0x104)[0], *struct.unpack_from("<II", d, at + 0x11C)
+    where = d.index(b"Hello nxdk!") - at
+    va = None
+    for i in range(count):
+        s = at + table - base + i * 0x38
+        _, v, _, raw, size = struct.unpack_from("<5I", d, s)
+        if raw <= where < raw + size:
+            va = v + where - raw
+    before = text_pixels()
+    files = f"/data/data/{PKG}/files"
+    tmp = tempfile.mkdtemp()
+    open(tmp + "/mod.txt", "w").write(f"name: Test\naspect: 16:9\n\n[default.xbe]\n0x{va:08X}: 48 65 -> 00 00\n")
+    json.dump({"FFFF0002.0/mod/user-test": True}, open(tmp + "/mod_choices.json", "w"))
+    sh(f"am force-stop {PKG}; mkdir -p {files}/user_mods/FFFF0002.0/user-test")
+    adb("push", tmp + "/mod.txt", f"{files}/user_mods/FFFF0002.0/user-test/mod.txt")
+    adb("push", tmp + "/mod_choices.json", f"{files}/mod_choices.json")
+    sh(f"chown -R $(stat -c %u:%g /data/data/{PKG}) {files}/user_mods {files}/mod_choices.json; restorecon -R {files}")
+    run(name, iso)
+    print(sh("logcat -d -v brief | grep -iE 'mods|aspect' | cut -c1-240 | head"))
+    after = text_pixels()
+    print(f"text pixels: {before} before the mod, {after} with it")
+    if not after < before / 2:
+        raise SystemExit("error: the mod's patch didn't show")
+    sh(f"rm -rf {files}/user_mods {files}/mod_choices.json")
+
+
 def main():
     adb("root", check=False); time.sleep(2)
     subprocess.run(["adb", "connect", "localhost:5555"], capture_output=True)
@@ -108,6 +146,8 @@ def main():
         name = os.path.basename(iso)[:-4]
         run(name, iso)
         if name == "hello":
+            modded(name, iso)
+            run(name, iso)
             session(name)
 
 
