@@ -184,7 +184,7 @@ def why_gone():
               "grep -vE 'hakuX-hle-|CompatibilityChange|wm_' | tail -70 | cut -c1-260")
 
 
-def starts(iso, times=30):
+def starts(iso, times=60):
     """The program started over and over: each must be running and drawing a few seconds later."""
     files = f"/data/data/{PKG}/files"
     run("hello", iso, 4)
@@ -195,7 +195,7 @@ def starts(iso, times=30):
         time.sleep(3)
         if "first kernel call" not in sh("logcat -d") or not sh(f"pidof {PKG}:native").strip():
             bad += 1
-            print(f"start {i} ended:", started, why_gone())
+            print(f"start {i} ended:", sh("logcat -d -b all -v time | grep -E 'exited due to|Fatal signal|FATAL' | tail -3").strip())
     print(f"starts: {times - bad} of {times} ran")
 
 
@@ -245,6 +245,11 @@ def main():
         name = os.path.basename(iso)[:-4]
         if name == "bench":
             bench(iso)
+            if glob.glob("base/*.apk"):
+                print("the same with the APK before:")
+                adb("install", "-r", "-d", sorted(glob.glob("base/*.apk"))[0])
+                bench(iso)
+                adb("install", "-r", "-d", sys.argv[1])
             continue
         if name == "scene":
             base = sorted(glob.glob("base/*.apk"))
@@ -256,6 +261,11 @@ def main():
         if name == "hello":
             modded(name, iso)
             starts(iso)
+            if glob.glob("base/*.apk"):
+                print("the same with the APK before:")
+                adb("install", "-r", "-d", sorted(glob.glob("base/*.apk"))[0])
+                starts(iso)
+                adb("install", "-r", "-d", sys.argv[1])
             run(name, iso)
             session(name)
 

@@ -368,6 +368,15 @@ bool nc_core_fault(NcCore *c, int sig, siginfo_t *info, void *ucontext)
     if (sig == SIGILL) {
         return false;
     }
+    /* The handler is in before the console's memory is: until then no fault
+     * is the core's, and all that come are ART's (its suspend checks load
+     * from address 0, on any Java thread). With no base yet, that address
+     * was the guest's page 0, looked up in tables not there: a fault in the
+     * handler, and the app gone without a word as a game started (3 of 30
+     * starts on the test Android). */
+    if (!c->vm.base || !__atomic_load_n(&c->vm.pte, __ATOMIC_ACQUIRE)) {
+        return false;
+    }
     const uintptr_t pc = ((ucontext_t *)ucontext)->uc_mcontext.pc;
     if (sig == SIGBUS && nc_cpu_unaligned_fault(c->cpu, info->si_code, ucontext)) {
         /* Doom 3 keeps a critical section at 0x00BFD88E: RtlEnterCriticalSection's

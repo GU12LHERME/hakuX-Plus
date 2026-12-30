@@ -127,6 +127,27 @@ static void b_event(void)
     CloseHandle(e);
 }
 
+/* the GPU's registers, as a title's Direct3D polls and sets them */
+#define REG(a) (*(volatile unsigned *)(0xFD000000u + (a)))
+static void b_mmio_mov(void)
+{
+    for (unsigned i = 0; i < 300000; i++) sink = REG(0x3240);
+}
+static void b_mmio_cmp(void)
+{
+    unsigned n = 0, v = 0x12345;
+    for (unsigned i = 0; i < 300000; i++) {
+        unsigned char e;
+        __asm__ volatile("cmpl %1, 0xFD003240\n\tsete %0" : "=q"(e) : "r"(v) : "cc");
+        n += e;
+    }
+    sink = n;
+}
+static void b_mmio_or(void)
+{
+    for (unsigned i = 0; i < 300000; i++) __asm__ volatile("orl $0, 0xFD100410" : : : "cc", "memory");
+}
+
 static HANDLE ping, pong;
 static DWORD __stdcall other(LPVOID arg)
 {
@@ -170,6 +191,9 @@ int main(void)
     RUN("irql", b_irql());
     RUN("event", b_event());
     RUN("switch", b_switch());
+    RUN("mmio_mov", b_mmio_mov());
+    RUN("mmio_cmp", b_mmio_cmp());
+    RUN("mmio_or", b_mmio_or());
     DbgPrint("bench done\n");
     debugPrint("done\n");
     while (1) Sleep(1000);
