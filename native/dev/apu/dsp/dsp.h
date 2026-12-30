@@ -42,6 +42,18 @@ DSPState *dsp_init(void *rw_opaque,
 void dsp_destroy(DSPState* dsp);
 void dsp_reset(DSPState* dsp);
 
+/* halted till the next frame; the cycles since they were set to 0 */
+bool dsp_idle(DSPState *dsp);
+void dsp_set_idle(DSPState *dsp, bool idle);
+uint32_t dsp_cycles(DSPState *dsp);
+void dsp_set_cycles(DSPState *dsp, uint32_t n);
+/* P memory written past dsp_write_memory: nothing decoded of it stays */
+void dsp_forget_code(DSPState *dsp);
+/* a savestate: the engine's registers into the core's fields before it's
+ * written, out of them after one is read */
+void dsp_before_save(DSPState *dsp);
+void dsp_after_load(DSPState *dsp);
+
 void dsp_step(DSPState* dsp);
 void dsp_run(DSPState* dsp, int cycles);
 

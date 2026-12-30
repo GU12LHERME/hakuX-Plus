@@ -73,10 +73,27 @@ if(UNIX)
     ${REPO_ROOT}/native/dev/apu/dsp/gp_ep.c
     ${REPO_ROOT}/native/dev/apu/dsp/dsp.c
     ${REPO_ROOT}/native/dev/apu/dsp/dsp_cpu.c
-    ${REPO_ROOT}/native/dev/apu/dsp/dsp_dma.c)
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_dma.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_jit.c)
   target_compile_definitions(test_apu_mix PRIVATE _GNU_SOURCE)
   find_package(Threads REQUIRED)
   target_link_libraries(test_apu_mix Threads::Threads)
+  # the DSPs' two engines (dsp_jit.c) on the same programs
+  hle_test(test_dsp_jit)
+  target_sources(test_dsp_jit PRIVATE
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_cpu.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_dma.c
+    ${REPO_ROOT}/native/dev/apu/dsp/dsp_jit.c)
+  target_compile_definitions(test_dsp_jit PRIVATE _GNU_SOURCE)
+  target_link_libraries(test_dsp_jit Threads::Threads)
+  if(NC_DSP56300 AND EXISTS "${NC_DSP56300}/host/libdsp56300_emu_ffi.a")
+    foreach(t test_dsp_jit test_apu_mix)
+      target_compile_definitions(${t} PRIVATE HAKUX_DSP_JIT=1)
+      target_include_directories(${t} PRIVATE "${NC_DSP56300}/include")
+      target_link_libraries(${t} "${NC_DSP56300}/host/libdsp56300_emu_ffi.a" dl m)
+    endforeach()
+  endif()
 endif()
 hle_test(test_cheats)
 hle_test(test_vkcompat)

@@ -20,6 +20,7 @@
  */
 
 #include "native/dev/apu/apu_int.h"
+#include "dsp_jit.h"
 
 static const int16_t ep_silence[256][2] = { 0 };
 
@@ -27,9 +28,14 @@ void mcpx_apu_update_dsp_preference(MCPXAPUState *d)
 {
     static int last_known_preference = -1;
 
-    if (last_known_preference == (int)g_apu_config.use_dsp) {
+    if (last_known_preference == g_apu_config.use_dsp) {
         return;
     }
+    if (g_apu_config.use_dsp) {
+        const bool jit = g_apu_config.dsp_jit && dsp_set_jit(d->gp.dsp, true) && dsp_set_jit(d->ep.dsp, true);
+        nc_log("hakuX-apu", "the DSPs by %s", jit ? "their JIT" : "the interpreter");
+    }
+    d->monitor.vp_mix = g_apu_config.use_dsp == 2;
 
     if (g_apu_config.use_dsp) {
         d->monitor.point = MCPX_APU_DEBUG_MON_GP_OR_EP;
@@ -464,6 +470,10 @@ void mcpx_apu_ep_write(void *opaque, uint32_t addr, uint64_t val, unsigned int s
 }
 
 #define GP_FRAME_CYCLES (160000000 / 1500)
+/* A frame of theirs is cut here (six times what the console has for one): a
+ * program that never halts held the frame thread, and the game with it. The
+ * EP's frame is eight of the GP's. */
+#define DSP_FRAME_MAX (6 * GP_FRAME_CYCLES)
 
 void mcpx_apu_dsp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME])
 {
@@ -492,8 +502,8 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_
     if ((d->gp.regs[NV_PAPU_GPRST] & NV_PAPU_GPRST_GPRST) &&
         (d->gp.regs[NV_PAPU_GPRST] & NV_PAPU_GPRST_GPDSPRST)) {
         dsp_start_frame(d->gp.dsp);
-        d->gp.dsp->core.is_idle = false;
-        d->gp.dsp->core.cycle_count = 0;
+        dsp_set_idle(d->gp.dsp, false);
+        dsp_set_cycles(d->gp.dsp, 0);
         /* hakuX: while a vCPU waits (mcpx_apu_spin_wait), up to one
          * hardware frame of cycles (160 MHz / 1500 Hz) */
         bool boost = !d->gp.realtime &&
@@ -501,9 +511,9 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_
                          apu_host_us();
         do {
             dsp_run(d->gp.dsp, 1000);
-        } while (!d->gp.dsp->core.is_idle &&
-                 (d->gp.realtime ||
-                  (boost && d->gp.dsp->core.cycle_count < GP_FRAME_CYCLES)));
+        } while (!dsp_idle(d->gp.dsp) &&
+                 dsp_cycles(d->gp.dsp) < (d->gp.realtime ? DSP_FRAME_MAX : boost ? GP_FRAME_CYCLES : 0));
+        d->dsp_auto.cut += d->gp.realtime && !dsp_idle(d->gp.dsp);
 
         if ((d->monitor.point == MCPX_APU_DEBUG_MON_GP) ||
             (d->monitor.point == MCPX_APU_DEBUG_MON_GP_OR_EP && !ep_enabled)) {
@@ -523,11 +533,12 @@ void mcpx_apu_dsp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_
         (d->ep.regs[NV_PAPU_EPRST] & NV_PAPU_GPRST_GPDSPRST)) {
         if (d->ep_frame_div % 8 == 0) {
             dsp_start_frame(d->ep.dsp);
-            d->ep.dsp->core.is_idle = false;
-            d->ep.dsp->core.cycle_count = 0;
+            dsp_set_idle(d->ep.dsp, false);
+            dsp_set_cycles(d->ep.dsp, 0);
             do {
                 dsp_run(d->ep.dsp, 1000);
-            } while (!d->ep.dsp->core.is_idle && d->ep.realtime);
+            } while (!dsp_idle(d->ep.dsp) && d->ep.realtime && dsp_cycles(d->ep.dsp) < 8 * DSP_FRAME_MAX);
+            d->dsp_auto.cut += d->ep.realtime && !dsp_idle(d->ep.dsp);
         }
     }
 }

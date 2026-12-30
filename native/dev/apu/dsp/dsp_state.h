@@ -36,6 +36,9 @@ struct DSPState {
     uint32_t interrupts;
 
     bool is_gp;
+
+    void *jit;                  /* the JIT's engine (dsp_jit.h), NULL: the interpreter */
+    int dma_polls;              /* reads of the DMA's control while it "runs" */
 };
 
 #endif /* DSP_STATE_H */

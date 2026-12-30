@@ -101,6 +101,7 @@ add_library(hakux_apu STATIC
   ${NC_APU}/dsp/dsp.c
   ${NC_APU}/dsp/dsp_cpu.c
   ${NC_APU}/dsp/dsp_dma.c
+  ${NC_APU}/dsp/dsp_jit.c
   ${NC_APU}/dsp/gp_ep.c
   ${NC_APU}/vp/resample.c
   ${NC_APU}/vp/vp.c
@@ -109,3 +110,13 @@ target_include_directories(hakux_apu PRIVATE "${NC_REPO}")
 target_compile_options(hakux_apu PRIVATE -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare
                        -Wno-unused-variable)
 target_link_libraries(hakux_apu PUBLIC hakux_hle aaudio log)
+# hakuX Plus: the GP's and EP's programs compiled (dsp/dsp_jit.c) with the
+# library tools/native/dsp56300.sh builds; without it, interpreted.
+if(NC_DSP56300 AND EXISTS "${NC_DSP56300}/android/libdsp56300_emu_ffi.a")
+  target_compile_definitions(hakux_apu PRIVATE HAKUX_DSP_JIT=1)
+  target_include_directories(hakux_apu PRIVATE "${NC_DSP56300}/include")
+  target_link_libraries(hakux_apu PUBLIC "${NC_DSP56300}/android/libdsp56300_emu_ffi.a")
+  message(STATUS "the APU's DSPs: compiled (dsp56300)")
+else()
+  message(STATUS "the APU's DSPs: interpreted (no NC_DSP56300)")
+endif()

@@ -29,6 +29,7 @@
 #include "dsp_state.h"
 #include "dsp.h"
 #include "debug.h"
+#include "dsp_jit.h"
 
 /* Defines */
 #define BITMASK(x)  ((1<<(x))-1)
@@ -39,6 +40,14 @@
 
 static uint32_t read_peripheral(dsp_core_t* core, uint32_t address);
 static void write_peripheral(dsp_core_t* core, uint32_t address, uint32_t value);
+
+static void pram_written(dsp_core_t *core, uint32_t address, uint32_t value)
+{
+    DSPState *dsp = container_of(core, DSPState, core);
+    if (dsp->jit) {
+        dsp_jit_pram(dsp, address, value);
+    }
+}
 
 DSPState *dsp_init(void *rw_opaque,
                    dsp_scratch_rw_func scratch_rw,
@@ -51,6 +60,7 @@ DSPState *dsp_init(void *rw_opaque,
 
     dsp->core.read_peripheral = read_peripheral;
     dsp->core.write_peripheral = write_peripheral;
+    dsp->core.pram_written = pram_written;
 
     dsp->dma.core = &dsp->core;
     dsp->dma.rw_opaque = rw_opaque;
@@ -66,10 +76,63 @@ void dsp_reset(DSPState* dsp)
 {
     dsp56k_reset_cpu(&dsp->core);
     dsp->save_cycles = 0;
+    if (dsp->jit) {
+        dsp_jit_reset(dsp);
+    }
+}
+
+bool dsp_idle(DSPState *dsp)
+{
+    return dsp->jit ? dsp_jit_idle(dsp) : dsp->core.is_idle;
+}
+
+void dsp_set_idle(DSPState *dsp, bool idle)
+{
+    dsp->core.is_idle = idle;
+    if (dsp->jit) {
+        dsp_jit_set_idle(dsp, idle);
+    }
+}
+
+uint32_t dsp_cycles(DSPState *dsp)
+{
+    return dsp->jit ? dsp_jit_cycles(dsp) : dsp->core.cycle_count;
+}
+
+void dsp_set_cycles(DSPState *dsp, uint32_t n)
+{
+    dsp->core.cycle_count = n;
+    if (dsp->jit) {
+        dsp_jit_set_cycles(dsp, n);
+    }
+}
+
+void dsp_forget_code(DSPState *dsp)
+{
+    memset(dsp->core.pram_opcache, 0, sizeof(dsp->core.pram_opcache));
+    if (dsp->jit) {
+        dsp_jit_forget(dsp);
+    }
+}
+
+void dsp_before_save(DSPState *dsp)
+{
+    if (dsp->jit) {
+        dsp_jit_to_core(dsp);
+    }
+}
+
+void dsp_after_load(DSPState *dsp)
+{
+    dsp_forget_code(dsp);
+    if (dsp->jit) {
+        dsp_jit_from_core(dsp);
+    }
 }
 
 void dsp_destroy(DSPState* dsp)
 {
+    dsp_jit_destroy(dsp);
     free(dsp);
 }
 
@@ -95,6 +158,14 @@ static uint32_t read_peripheral(dsp_core_t* core, uint32_t address) {
         break;
     case 0xFFFFD6:
         v = dsp_dma_read(&dsp->dma, DMA_CONTROL);
+        /* a program starts the DMA and polls till it has stopped; it's done
+         * as it starts here: stopped after a few looks (dsp_run counts
+         * instructions for the interpreter) */
+        if (dsp->jit && (dsp->dma.control & DMA_CONTROL_RUNNING) && ++dsp->dma_polls > 2) {
+            dsp->dma_polls = 0;
+            dsp->dma.control &= ~DMA_CONTROL_RUNNING;
+            dsp->dma.control |= DMA_CONTROL_STOPPED;
+        }
         break;
     case 0xFFFFD7:
         v = dsp_dma_read(&dsp->dma, DMA_CONFIGURATION);
@@ -110,7 +181,7 @@ static void write_peripheral(dsp_core_t* core, uint32_t address, uint32_t value)
     switch(address) {
     case 0xFFFFC4:
         if (value & 1) {
-            core->is_idle = true;
+            dsp_set_idle(dsp, true);
         }
         break;
     case 0xFFFFC5:
@@ -126,6 +197,7 @@ static void write_peripheral(dsp_core_t* core, uint32_t address, uint32_t value)
         dsp_dma_write(&dsp->dma, DMA_START_BLOCK, value);
         break;
     case 0xFFFFD6:
+        dsp->dma_polls = 0;
         dsp_dma_write(&dsp->dma, DMA_CONTROL, value);
         break;
     case 0xFFFFD7:
@@ -143,6 +215,10 @@ void dsp_step(DSPState* dsp)
 
 void dsp_run(DSPState* dsp, int cycles)
 {
+    if (dsp->jit) {
+        dsp_jit_run(dsp, cycles);
+        return;
+    }
     dsp->save_cycles += cycles;
 
     if (dsp->save_cycles <= 0) return;
@@ -186,7 +262,7 @@ void dsp_bootstrap(DSPState* dsp)
             dsp->core.pram[i] &= 0x00ffffff;
         }
     }
-    memset(dsp->core.pram_opcache, 0, sizeof(dsp->core.pram_opcache));
+    dsp_forget_code(dsp);
 }
 
 void dsp_start_frame(DSPState* dsp)

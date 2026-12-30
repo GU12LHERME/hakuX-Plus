@@ -38,7 +38,8 @@ MCPXAPUState *g_state; /* the one APU: the savestate section's */
 uint8_t *g_apu_ram;
 uint32_t g_apu_ram_size;
 ApuConfig g_apu_config = {
-    .use_dsp = false,
+    .use_dsp = 0,
+    .dsp_jit = true,
     .hrtf = true,
     .downmix = true,
     .volume_limit = 1.0f,
@@ -416,6 +417,85 @@ static bool frames_stopped(MCPXAPUState *d)
             (mode != NV_PAPU_FECTL_FEMETHMODE_TRAPPED || g_trap_park));
 }
 
+/* use_dsp 2, the console's sound where it works: the DSPs' output goes out,
+ * the VP's own mix made beside it, and in its place, faded over, while
+ * theirs is silent and it isn't (a homebrew program without a GP program; a
+ * GP program that failed), or for good when the frame thread hardly keeps
+ * up with them (auto_load: then they run as without use_dsp). At an EP
+ * frame's end. */
+#define AUTO_SILENT 96          /* EP frames (5.3 ms each): half a second */
+#define AUTO_HEARD 24
+#define AUTO_FADE (1.0f / 12)   /* an EP frame's step: 64 ms the whole way */
+
+static int peak_of(const int16_t (*b)[2])
+{
+    int top = 0;
+    for (int i = 0; i < 256; i++) {
+        top = MAX(top, MAX(abs(b[i][0]), abs(b[i][1])));
+    }
+    return top;
+}
+
+static void auto_mix(MCPXAPUState *d)
+{
+    const int dsp = peak_of((const int16_t (*)[2])d->monitor.frame_buf);
+    const int vp = peak_of((const int16_t (*)[2])d->monitor.vp_buf);
+    /* 40 dB under the VP's: the DSPs' mix has the same voices, at the
+     * volumes the game set */
+    const bool silent = vp >= 256 && dsp < vp / 100;
+    if (silent) {
+        d->dsp_auto.silent++;
+        d->dsp_auto.heard = 0;
+    } else if (dsp >= 64) {
+        d->dsp_auto.silent = 0;
+        d->dsp_auto.heard++;
+    }
+    const bool was = d->dsp_auto.to_vp;
+    if (d->dsp_auto.left || d->dsp_auto.silent >= AUTO_SILENT) {
+        d->dsp_auto.to_vp = true;
+    } else if (d->dsp_auto.heard >= AUTO_HEARD) {
+        d->dsp_auto.to_vp = false;
+    }
+    if (was != d->dsp_auto.to_vp && !d->dsp_auto.left) {
+        nc_log("hakuX-apu", "sound: %s", d->dsp_auto.to_vp ? "the console's mix is silent: the voices mixed here"
+                                                           : "the console's mix is heard: back to it");
+    }
+    const float from = d->dsp_auto.fade;
+    const float to = d->dsp_auto.to_vp ? MIN(1.0f, from + AUTO_FADE) : MAX(0.0f, from - AUTO_FADE);
+    d->dsp_auto.fade = to;
+    if (from > 0 || to > 0) {
+        for (int i = 0; i < 256; i++) {
+            const float t = from + (to - from) * i / 256;
+            for (int c = 0; c < 2; c++) {
+                d->monitor.frame_buf[i][c] =
+                    (int16_t)(d->monitor.frame_buf[i][c] * (1 - t) + d->monitor.vp_buf[i][c] * t);
+            }
+        }
+    }
+    if (d->dsp_auto.left && to >= 1) {
+        g_apu_config.use_dsp = 0;       /* mcpx_apu_update_dsp_preference, at the next frame */
+    }
+}
+
+/* Once a second: the part of it the frame thread worked. With the DSPs, two
+ * seconds in a row with hardly any rest (or their frames cut) and the sound
+ * would break: without them from here on. */
+static void auto_load(MCPXAPUState *d, float util)
+{
+    if (g_apu_config.use_dsp != 2 || d->dsp_auto.left) {
+        return;
+    }
+    const uint32_t cut = d->dsp_auto.cut;
+    d->dsp_auto.cut = 0;
+    if (util < 0.85f && cut < 150) {
+        d->dsp_auto.slow_s = 0;
+    } else if (++d->dsp_auto.slow_s >= 2) {
+        nc_log("hakuX-apu", "sound: the console's mix takes too long here (%d%% of the time, %u frames cut): "
+                            "the voices mixed here from now on", (int)(util * 100), cut);
+        d->dsp_auto.left = true;
+    }
+}
+
 static void se_frame(MCPXAPUState *d)
 {
     mcpx_apu_update_dsp_preference(d);
@@ -432,6 +512,7 @@ static void se_frame(MCPXAPUState *d)
                           (double)((now - d->frame_count_time_ms) * 1000));
 
         stuck_check(d, now);
+        auto_load(d, t);
         if (g_apu_stats) {
             uint32_t cb, short_cb;
             apu_out_stats(&cb, &short_cb);
@@ -462,6 +543,9 @@ static void se_frame(MCPXAPUState *d)
     mcpx_apu_dsp_frame(d, mixbins);
 
     if ((d->ep_frame_div + 1) % 8 == 0) {
+        if (d->monitor.vp_mix) {
+            auto_mix(d);
+        }
         if (0 <= g_apu_config.volume_limit && g_apu_config.volume_limit < 1) {
             float f = pow(g_apu_config.volume_limit, M_E);
             for (int i = 0; i < 256; i++) {
@@ -546,10 +630,8 @@ void mcpx_apu_reset(MCPXAPUState *d)
     mcpx_apu_vp_reset(d);
 
     // FIXME: Reset DSP state
-    memset(d->gp.dsp->core.pram_opcache, 0,
-           sizeof(d->gp.dsp->core.pram_opcache));
-    memset(d->ep.dsp->core.pram_opcache, 0,
-           sizeof(d->ep.dsp->core.pram_opcache));
+    dsp_forget_code(d->gp.dsp);
+    dsp_forget_code(d->ep.dsp);
     apu_st(&d->set_irq, false);
     d->snapshot_just_loaded = false;
     d->next_frame_time_us = 0;
@@ -668,7 +750,9 @@ static void *mcpx_apu_frame_thread(void *arg)
 }
 
 /* The app's audio settings: the defaults above; NC_APU_DSP=1 runs the GP and
- * EP frames to completion (the console's own mix and effects),
+ * EP frames to completion (the console's own mix and effects), 2 does while
+ * it's heard and the device keeps up (auto_mix), NC_APU_JIT=0 by the
+ * interpreter,
  * NC_APU_MIX=0 mixes every voice in both ears at its largest volume, as
  * before downmix.h, NC_APU_HRTF=0 turns the 3D voices' filters off,
  * NC_APU_WORKERS=n sets the voice workers (0: by the CPU count),
@@ -676,12 +760,14 @@ static void *mcpx_apu_frame_thread(void *arg)
  * before (an A/B switch). */
 static void config_init(void)
 {
-    g_apu_config.use_dsp = getenv_int_clamped("NC_APU_DSP", 0, 1, g_apu_config.use_dsp);
+    g_apu_config.use_dsp = getenv_int_clamped("NC_APU_DSP", 0, 2, g_apu_config.use_dsp);
+    g_apu_config.dsp_jit = getenv_int_clamped("NC_APU_JIT", 0, 1, g_apu_config.dsp_jit);
     g_apu_config.hrtf = getenv_int_clamped("NC_APU_HRTF", 0, 1, g_apu_config.hrtf);
     g_apu_config.downmix = getenv_int_clamped("NC_APU_MIX", 0, 1, g_apu_config.downmix);
     g_apu_config.num_workers = getenv_int_clamped("NC_APU_WORKERS", 0, 64, g_apu_config.num_workers);
     g_trap_park = getenv_int_clamped("NC_APU_TRAP_PARK", 0, 1, 0);
     nc_log("hakuX-apu", "sound: %s, 3D filters %s",
+           g_apu_config.use_dsp == 2 ? "the console's own mix (GP and EP) while it works" :
            g_apu_config.use_dsp ? "the console's own mix (GP and EP)" :
            g_apu_config.downmix ? "voices mixed by their mixbins" : "voices mixed at their largest volume",
            g_apu_config.hrtf ? "on" : "off");

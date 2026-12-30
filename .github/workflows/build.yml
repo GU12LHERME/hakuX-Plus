@@ -61,13 +61,22 @@ jobs:
       - name: The core's third-party sources
         run: tools/native/fetch-deps.sh ~/nc-deps
 
+      - uses: actions/cache@v5
+        with:
+          path: ~/dsp56300
+          key: dsp56300-${{ env.NDK }}-${{ hashFiles('tools/native/dsp56300.sh') }}
+
+      - name: The console sound's JIT
+        run: tools/native/dsp56300.sh ~/dsp56300
+
       - name: Host tests
         run: |
           set -o pipefail
           mkdir -p build
-          cmake -S tests/hle -B build/hle-tests -G Ninja -DNC_DEPS="$HOME/nc-deps" -DHLE_WERROR=OFF > /dev/null
+          cmake -S tests/hle -B build/hle-tests -G Ninja -DNC_DEPS="$HOME/nc-deps" -DNC_DSP56300="$HOME/dsp56300" -DHLE_WERROR=OFF > /dev/null
           ninja -C build/hle-tests 2>&1 | tee build/host.log
           (cd build/hle-tests && ctest --output-on-failure) 2>&1 | tee -a build/host.log
+          build/hle-tests/test_dsp_jit
 
       - name: Native core
         run: |
@@ -76,7 +85,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DNC_DEPS="$HOME/nc-deps" 2>&1 | tee build/native.log
+            -DNC_DEPS="$HOME/nc-deps" -DNC_DSP56300="$HOME/dsp56300" 2>&1 | tee build/native.log
           ninja -C build/native/core hakuxcore 2>&1 | tee -a build/native.log
           bash tools/native/app-libs.sh
 

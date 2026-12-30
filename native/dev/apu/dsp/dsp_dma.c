@@ -165,6 +165,10 @@ static void dsp_dma_run(DSPDMAState *s)
         // bool lsb = (format == 6); // FIXME
 
         switch(format) {
+        case 0:
+            item_size = 1;
+            item_mask = 0x000000ff;
+            break;
         case 1:
             item_size = 2;
             item_mask = 0x0000ffff;
@@ -225,6 +229,9 @@ static void dsp_dma_run(DSPDMAState *s)
                         uint32_t v = dsp56k_read_memory(s->core,
                             mem_space, mem_address+ch*block_count+i);
                         switch(item_size) {
+                        case 1:
+                            scratch_buf[i*channel_count + ch] = v >> 16;
+                            break;
                         case 2:
                             *(uint16_t*)(scratch_buf + i*2*channel_count + ch*2) = v >> 8;
                             break;
@@ -241,6 +248,9 @@ static void dsp_dma_run(DSPDMAState *s)
                 for (int i = 0; i < count; i++) {
                     uint32_t v = dsp56k_read_memory(s->core, mem_space, mem_address+i);
                     switch(item_size) {
+                    case 1:
+                        scratch_buf[i] = v >> 16;
+                        break;
                     case 2:
                         *(uint16_t*)(scratch_buf + i*2) = v >> 8;
                         break;
@@ -287,6 +297,9 @@ static void dsp_dma_run(DSPDMAState *s)
             for (int i = 0; i < count; i++) {
                 uint32_t v;
                 switch(item_size) {
+                case 1:
+                    v = (uint32_t)scratch_buf[i] << 16;
+                    break;
                 case 2:
                     v = *(uint16_t*)(scratch_buf + i*2) << 8;
                     break;

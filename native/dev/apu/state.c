@@ -249,6 +249,8 @@ bool nc_apu_state_save(NcBuf *b)
     const NcApuState st = {APU_STATE_VERSION};
     nc_rec_put(b, &nc_rec_NcApuState, &st);
     pthread_mutex_lock(&d->lock);
+    dsp_before_save(d->gp.dsp);
+    dsp_before_save(d->ep.dsp);
     put(b, &k_apu, d);
     pthread_cond_signal(&d->cond);
     pthread_mutex_unlock(&d->lock);
@@ -268,6 +270,8 @@ bool nc_apu_state_load(NcRd *r, unsigned v)
     mcpx_apu_reset(d);
     pthread_mutex_lock(&d->lock);
     const bool ok = get(r, &k_apu, d, k_apu.name);
+    dsp_after_load(d->gp.dsp);
+    dsp_after_load(d->ep.dsp);
     mcpx_apu_post_load(d);
     pthread_cond_signal(&d->cond);
     pthread_mutex_unlock(&d->lock);

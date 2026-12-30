@@ -93,6 +93,15 @@ typedef struct MCPXAPUState {
     int64_t next_frame_time_us;
     bool pace_gp;               /* pace the GP frames of this EP frame */
     int64_t gp_boost_until_us;  /* a CPU thread waits; GP frames run to completion */
+    /* use_dsp 2: the DSPs' sound judged (apu.c auto_mix) */
+    struct {
+        int silent, heard;          /* EP frames in a row theirs was silent and the VP's wasn't; was heard */
+        int slow_s;                 /* seconds in a row the frame thread hardly kept up */
+        uint32_t cut;               /* frames cut at DSP_FRAME_MAX cycles since the last look */
+        float fade;                 /* the output between the two: 0 theirs, 1 the VP's */
+        bool to_vp;                 /* on its way to the VP's, or there */
+        bool left;                  /* ... for the rest of the run: the DSPs were too much for the device */
+    } dsp_auto;
 
     /* the guest's ISTS writes (its acknowledges), and the frame thread's
      * once-a-second look at states that last (apu.c stuck_check) */
@@ -106,6 +115,8 @@ typedef struct MCPXAPUState {
     struct {
         McpxApuDebugMonitorPoint point;
         int16_t frame_buf[256][2]; // 1 EP frame (0x400 bytes), queued to the output
+        int16_t vp_buf[256][2];    // the VP's own mix of it, kept beside the DSPs' (use_dsp 2)
+        bool vp_mix;               // vp_buf is made
         int fifo_capacity_bytes;
         int device_buffer_bytes;
         int queued_bytes_low, queued_bytes_high;

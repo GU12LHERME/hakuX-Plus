@@ -87,6 +87,8 @@ struct dsp_core_s {
     /* callbacks */
     uint32_t (*read_peripheral)(dsp_core_t* core, uint32_t address);
     void (*write_peripheral)(dsp_core_t* core, uint32_t address, uint32_t value);
+    /* a word of P memory written (the JIT's code of it goes; dsp.c) */
+    void (*pram_written)(dsp_core_t* core, uint32_t address, uint32_t value);
 
     /* runtime data */
 

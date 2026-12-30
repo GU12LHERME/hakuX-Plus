@@ -209,7 +209,10 @@ static inline void apu_wr32(void *p, uint32_t v)
 
 /* ---- the app's audio settings (defaults; NC_APU_* environment overrides) */
 typedef struct ApuConfig {
-    bool use_dsp;           /* GP / EP frames run to completion (else 1000 DSP cycles) */
+    int use_dsp;            /* GP / EP frames run to completion, their sound the output
+                               (0: 1000 DSP cycles, the VP's own mix); 2: while they keep up
+                               and are heard, the VP's mix ready beside them (apu.c auto_check) */
+    bool dsp_jit;           /* ... by the JIT (dsp/dsp_jit.h) */
     bool hrtf;              /* the 3D voices' HRTF filters */
     bool downmix;           /* without use_dsp, each voice where its mixbins are (vp/downmix.h) */
     float volume_limit;     /* output scale, 1: none */

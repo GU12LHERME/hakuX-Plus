@@ -1008,6 +1008,9 @@ static void write_memory_raw(dsp_core_t* dsp, int space, uint32_t address, uint3
         if (APU_CHECK(address < DSP_PRAM_SIZE)) {
             apu_wr32(&dsp->pram[address], value);
             dsp->pram_opcache[address] = NULL;
+            if (dsp->pram_written) {
+                dsp->pram_written(dsp, address, value);
+            }
         }
     } else {
         assert(false);

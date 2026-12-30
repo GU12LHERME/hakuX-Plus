@@ -2014,6 +2014,7 @@ static void voice_process(MCPXAPUState *d, uint8_t *c,
      * cleared unread at its end, but for the multipass bin the next voices
      * of a group read (scheduled together, voice_work_schedule) */
     const bool mon_vp = d->monitor.point == MCPX_APU_DEBUG_MON_VP;
+    const bool own_mix = mon_vp || d->monitor.vp_mix;
     for (int b = 0; b < 8; b++) {
         if (mon_vp && bin[b] != MULTIPASS_BIN) {
             continue;
@@ -2033,7 +2034,7 @@ static void voice_process(MCPXAPUState *d, uint8_t *c,
         mix_one_bin(mixbins[bin[b]], channel_buf[ch], g);
     }
 
-    if (d->monitor.point == MCPX_APU_DEBUG_MON_VP) {
+    if (own_mix) {
         /* The output without the GP: the voice where its mixbins are
          * (downmix.h), or as it was (NC_APU_MIX=0), in both ears at the
          * largest of its volumes.
@@ -2149,10 +2150,10 @@ static void voice_work_share(MCPXAPUState *d, VoiceWorker *self)
         /* only the multipass bin is mixed (voice_process), and it stays in
          * the share: its group is scheduled together */
         memset(self->mixbins[MULTIPASS_BIN], 0, sizeof(self->mixbins[0]));
-        memset(self->sample_buf, 0, sizeof(self->sample_buf));
     } else {
         memset(self->mixbins, 0, sizeof(self->mixbins));
     }
+    memset(self->sample_buf, 0, sizeof(self->sample_buf));
     /* The frame's voice table (voice_process and its callees take
      * it as `c`; their stores are reported with the batch). */
     {
@@ -2600,7 +2601,9 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
         report_written_voices(d, c);
     }
 
-    if (d->monitor.point == MCPX_APU_DEBUG_MON_VP) {
+    const bool mon_vp = d->monitor.point == MCPX_APU_DEBUG_MON_VP;
+    if (mon_vp || d->monitor.vp_mix) {
+        int16_t (*out)[2] = mon_vp ? d->monitor.frame_buf : d->monitor.vp_buf;
         /* Mix all voices together to hear any audible voice */
         int16_t isamp[NUM_SAMPLES_PER_FRAME * 2];
         for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
@@ -2611,12 +2614,14 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
                                  NUM_SAMPLES_PER_FRAME * 2);
         int off = (d->ep_frame_div % 8) * NUM_SAMPLES_PER_FRAME;
         for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
-            d->monitor.frame_buf[off + i][0] += isamp[2*i];
-            d->monitor.frame_buf[off + i][1] += isamp[2*i+1];
+            out[off + i][0] = isamp[2*i];
+            out[off + i][1] = isamp[2*i+1];
         }
 
         memset(d->vp.sample_buf, 0, sizeof(d->vp.sample_buf));
-        memset(mixbins, 0, sizeof(float[32][32]));
+        if (mon_vp) {
+            memset(mixbins, 0, sizeof(float[32][32]));
+        }
     }
 }
 
