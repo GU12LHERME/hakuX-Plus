@@ -43,7 +43,7 @@ def run(name, iso, seconds=20):
     time.sleep(seconds)
     picture()
     print(sh("ps -A -o PID,RSS,PCPU,NAME | grep hakux"))
-    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | sed -n 1,2p\;25,90p"))
+    print(sh("logcat -d -v brief | grep -E '^[A-Z]/(hakuX|libc |DEBUG|AndroidRuntime)' | grep -vE 'queue family|per s:|ff3d=|kicks 0 |-imports|picks frames|vk: ' | cut -c1-240 | tail -45"))
 
 
 def nodes():
@@ -136,6 +136,17 @@ def modded(name, iso):
     sh(f"rm -rf {files}/user_mods {files}/mod_choices.json")
 
 
+def bench(iso):
+    """The timed program (xbox_bench), and where the core's time goes in it (simpleperf, when Android has it)."""
+    print("\n=== bench")
+    run("bench", iso, 5)
+    end = time.time() + 240
+    while time.time() < end and "bench done" not in sh("logcat -d"):
+        time.sleep(3)
+    print(sh("logcat -d -v brief | grep -oE 'bench [a-z0-9]+ .*'"))
+    print(sh("which simpleperf; ps -T -o TID,PRI,NI,PCPU,CMD -p $(pidof io.github.gu12lherme.hakuxplus:native) | sort -k4 -n -r | head -40"))
+
+
 def main():
     adb("root", check=False); time.sleep(2)
     subprocess.run(["adb", "connect", "localhost:5555"], capture_output=True)
@@ -144,6 +155,9 @@ def main():
     sh("settings put global hidden_api_policy 1; settings put secure immersive_mode_confirmations confirmed")
     for iso in sorted(glob.glob(os.path.join(sys.argv[2], "*.iso")), key=lambda p: (not p.endswith("hello.iso"), p)):
         name = os.path.basename(iso)[:-4]
+        if name == "bench":
+            bench(iso)
+            continue
         run(name, iso)
         if name == "hello":
             modded(name, iso)
