@@ -33,6 +33,7 @@ jobs:
           git submodule update --init --depth 1 external/fex
           git -C external/fex submodule update --init --depth 1 External/fmt External/range-v3 \
             External/rpmalloc External/unordered_dense External/xxhash Source/Common/cpp-optparse
+          for p in tools/native/fex-*.patch; do git -C external/fex apply "$PWD/$p"; done
 
       - uses: actions/setup-java@v5
         with:

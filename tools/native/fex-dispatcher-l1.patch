@@ -1,0 +1,41 @@
+diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+index 009ebf3..7ec1c45 100644
+--- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+@@ -34,7 +34,7 @@ static void SleepThread(FEXCore::Context::ContextImpl* CTX, FEXCore::Core::CpuSt
+   CTX->SyscallHandler->SleepThread(CTX, Frame);
+ }
+ 
+-constexpr size_t MAX_DISPATCHER_CODE_SIZE = FEXCore::Utils::FEX_PAGE_SIZE * 4;
++constexpr size_t MAX_DISPATCHER_CODE_SIZE = FEXCore::Utils::FEX_PAGE_SIZE * 8; // haku: 4, with room for the L1 lookup below
+ 
+ Dispatcher::Dispatcher(FEXCore::Context::ContextImpl* ctx)
+   : Arm64Emitter(ctx, FEXCore::Allocator::VirtualAlloc(MAX_DISPATCHER_CODE_SIZE, true), MAX_DISPATCHER_CODE_SIZE)
+@@ -185,6 +185,27 @@ void Dispatcher::EmitDispatcher() {
+   } else {
+     // This is the block cache lookup routine
+     // It matches what is going on it LookupCache.h::FindBlock
++    {
++      // haku: L1 first. A block goes in L1 as it is compiled (AddBlockMapping) and in L2 only when a lookup misses
++      // L1 (FindBlock returns before that on a hit), so a block only this loop reaches, where every system op
++      // comes back, stayed out of L2 and was found by CompileBlock each time: all registers spilled and filled
++      // and a shared lock taken around an L1 hit.
++      ARMEmitter::ForwardLabel NotInL1;
++      ldp<ARMEmitter::IndexType::OFFSET>(TMP1, TMP2, STATE, offsetof(FEXCore::Core::CpuStateFrame, State.L1Pointer));
++
++      // L1Mask is pre-shifted.
++      and_(ARMEmitter::Size::i64Bit, TMP2, TMP2, RipReg.R(), ARMEmitter::ShiftType::LSL, FEXCore::ilog2(sizeof(LookupCache::LookupCacheEntry)));
++      add(TMP1, TMP1, TMP2);
++      ldp<ARMEmitter::IndexType::OFFSET>(TMP4, TMP2, TMP1, 0);
++
++      // sub+cbnz: the guest's flags are in NZCV
++      sub(TMP2, TMP2, RipReg);
++      (void)cbnz(ARMEmitter::Size::i64Bit, TMP2, &NotInL1);
++      (void)cbz(ARMEmitter::Size::i64Bit, TMP4, &NotInL1);
++      br(TMP4);
++      (void)Bind(&NotInL1);
++    }
++
+     ldr(TMP1, STATE_PTR(CpuStateFrame, Pointers.L2Pointer));
+ 
+     // Mask the address by the virtual address size so we can check for aliases

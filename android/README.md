@@ -37,6 +37,11 @@ libraries in, then build the APK.
 | `root/subprojects/nv2a_vsh_cpu` | 561fe80 |
 | `libslirp` | 4.7.0 (26be815b), unmodified: the network's NAT (`native/net/nat.c`) |
 
+## Patches to FEX
+
+`tools/native/fex-*.patch` go on the FEX submodule (`git -C external/fex apply
+"$PWD/tools/native/<patch>"`), as the workflow does.
+
 ## Steps
 
 From the repository root:
