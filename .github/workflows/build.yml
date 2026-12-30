@@ -7,11 +7,12 @@ on:
   push:
     branches: [plus]
     tags: ['v*']
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'tools/ci/**', '.github/workflows/app-test.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -125,35 +126,11 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
 
-  # The APK itself on an Android emulator (x86-64, which translates arm64 apps):
-  # setup, library, Mods & cheats, a published patch, an imported one. No game runs.
   app:
     needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
-        with:
-          name: hakuX-Plus-apk
-          path: out
-      - name: Emulator
-        env:
-          IMAGE: system-images;android-34;google_apis;x86_64
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
-          yes | "$sdk/sdkmanager" --licenses > /dev/null || true
-          "$sdk/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
-          echo no | "$sdk/avdmanager" create avd -n plus -k "$IMAGE" -d pixel_5 > /dev/null
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd plus -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
-            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-      - name: The app
-        run: python3 tools/ci/app_smoke.py out/*.apk
+    uses: ./.github/workflows/app-test.yml
+    with:
+      run: ${{ github.run_id }}
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
