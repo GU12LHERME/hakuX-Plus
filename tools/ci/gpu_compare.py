@@ -72,8 +72,8 @@ if before:
             print(f"  {name}: {k} {a:g} -> {b:g}")
 
 # the sheets
-rows, W, H = [], 212, 159
 pick = os.environ.get("PICK", "").split()
+rows, W, H = [], *((320, 240) if pick else (212, 159))
 for s, l in sorted(suites.items()):
     bad = sorted((x for x in l if x[0] > FAIL), reverse=True)
     # the worst, then ones as far from it as there are

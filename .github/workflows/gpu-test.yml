@@ -22,7 +22,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # tools/ci/gpu_pictures: an earlier run's id, its pictures looked at again (gpu_pick) without running the tests
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      pictures: ${{ steps.p.outputs.pictures }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        run: echo "pictures=$(cat tools/ci/gpu_pictures 2> /dev/null || true)" >> "$GITHUB_OUTPUT"
+
   run:
+    needs: plan
+    if: needs.plan.outputs.pictures == ''
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 85
     strategy:
@@ -68,7 +80,7 @@ jobs:
           path: pictures
 
   compare:
-    needs: run
+    needs: [plan, run]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -79,6 +91,8 @@ jobs:
           pattern: pictures-*
           path: pictures
           merge-multiple: true
+          run-id: ${{ needs.plan.outputs.pictures || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Against the console's
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,7 +100,7 @@ jobs:
           git clone -q --depth 1 https://github.com/abaire/nxdk_pgraph_tests_golden_results.git golden
           python3 -c 'import numpy, PIL' 2> /dev/null || sudo apt-get install -y -q python3-numpy python3-pil > /dev/null
           [ -s tools/ci/gpu_base ] && gh run download "$(cat tools/ci/gpu_base)" -n gpu-table -D base || true
-          cat pictures/stopped-*.txt | sort -u
+          cat pictures/stopped-*.txt 2> /dev/null | sort -u
           SHOW=$(cat tools/ci/gpu_show 2> /dev/null || echo 2) PICK=$(cat tools/ci/gpu_pick 2> /dev/null || true) \
             python3 tools/ci/gpu_compare.py pictures golden/results table base/table.json
       - uses: actions/upload-artifact@v5
