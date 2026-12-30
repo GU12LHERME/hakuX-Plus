@@ -101,7 +101,7 @@ jobs:
           python3 -c 'import numpy, PIL' 2> /dev/null || sudo apt-get install -y -q python3-numpy python3-pil > /dev/null
           [ -s tools/ci/gpu_base ] && gh run download "$(cat tools/ci/gpu_base)" -n gpu-table -D base || true
           cat pictures/stopped-*.txt 2> /dev/null | sort -u
-          SHOW=$(cat tools/ci/gpu_show 2> /dev/null || echo 2) PICK=$(cat tools/ci/gpu_pick 2> /dev/null || true) \
+          PIX=$(cat tools/ci/gpu_pix 2> /dev/null || true) SHOW=$(cat tools/ci/gpu_show 2> /dev/null || echo 2) PICK=$(cat tools/ci/gpu_pick 2> /dev/null || true) \
             python3 tools/ci/gpu_compare.py pictures golden/results table base/table.json
       - uses: actions/upload-artifact@v5
         with:

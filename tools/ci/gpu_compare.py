@@ -100,3 +100,14 @@ for n in range(0, len(rows), 24):
     for i in range(0, len(data), 4000):
         print("S|" + data[i:i + 4000])
     print(f"SHEET {n // 24} END")
+
+# PIX="name:x0,y0,x1,y1,sx,sy ...": the pixels themselves, ours and the console's
+for w in os.environ.get("PIX", "").split():
+    k, r = w.rsplit(":", 1)
+    x0, y0, x1, y1, sx, sy = map(int, r.split(","))
+    for who, d in (("console", golden), ("ours", ours)):
+        if os.path.exists(f"{d}/{k}.png"):
+            q = np.asarray(Image.open(f"{d}/{k}.png").convert("RGBA"))
+            print(f"PIX {k} {who}")
+            for y in range(y0, y1, sy):
+                print(f"{y:4d}", " ".join("%02x%02x%02x%02x" % tuple(q[y, x][[3, 0, 1, 2]]) for x in range(x0, x1, sx)))
