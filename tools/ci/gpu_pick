@@ -1,1 +1,1 @@
-Image_blit/Op_SRCCOPY Image_blit/BlitBeyond Image_blit/Clip Image_blit/BlendAndBetas_X8 Surface_clip/rt_x320 Surface_clip/x0y0_w640h480 Surface_clip/x8y16_w632h464 Fog_gen/FogGen_VS-linear-radial Shade_model/W_Fixed_Quad_Flat_L Surface_pitch Specular/ControlFlags_VS Front_face/FrontFace_FM_CW_CF_F Texture_perspective/tex_diff_pers_n_q Context_switch Depth_buffer_fixed_function/z24_Cy_FZy_Mfe Blend_surface/DstAlpha_X_Z
+Blend_surface/

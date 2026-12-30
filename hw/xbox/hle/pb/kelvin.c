@@ -211,7 +211,7 @@ void hle_kelvin_state(HleCmdState *st)
         /* CULLMODE is the winding culled: the front one for GL_FRONT */
         uint32_t ff = W(0x03A0) && R(0x03A0) ? R(0x03A0) : 0x900;
         rs[RS_FRONTFACE] = ff;
-        rs[RS_CULLMODE] = !R(0x0308) ? 0 : R(0x039C) == 0x404 ? ff : (ff ^ 1);
+        rs[RS_CULLMODE] = !R(0x0308) ? 0 : R(0x039C) == 0x404 ? ff : R(0x039C) == 0x408 ? HLE_CULL_BOTH : (ff ^ 1);
     }
     if (W(0x029C)) {                    /* 0x100: an _ABS mode (0x802 .. 0x804) */
         uint32_t m = R(0x029C);

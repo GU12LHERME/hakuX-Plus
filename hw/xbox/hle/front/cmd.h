@@ -261,6 +261,7 @@ typedef struct HleCmdState {
 #define HLE_ST_CSC      0x40u   /* SET_CONTROL0 COLOR_SPACE_CONVERT: the combiners' colour is Y Cb Cr, */
 #define HLE_ST_CSC_FULL 0x80u   /* ... of the full range */
 #define HLE_ST_LWIDTH(m) ((m) >> 16 & 0x1FF)    /* SET_LINE_WIDTH: eighths of a pixel */
+#define HLE_CULL_BOTH   0x408u  /* CULLMODE: both windings (SET_CULL_FACE FRONT_AND_BACK) */
 #define HLE_ST_TWOSIDE  0x20u   /* SET_LIGHT_TWO_SIDE_ENABLE: back faces take the back colours */
 
 /* Texels are tightly packed in the arena: for each face (6 for cubes), each

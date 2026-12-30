@@ -4029,7 +4029,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     if (dbgf & 32) {
         cull = 0;                       /* debug: culling off */
     }
-    const uint32_t cullv = cull == 0 ? VK_CULL_MODE_NONE :
+    const uint32_t cullv = cull == 0 ? VK_CULL_MODE_NONE : cull == HLE_CULL_BOTH ? VK_CULL_MODE_FRONT_AND_BACK :
                            cull == ff ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
     const uint32_t ffv = ff == 0x901 ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
     const uint32_t zwv = zt && s->rs[RS_ZWRITEENABLE];
