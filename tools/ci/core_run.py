@@ -146,7 +146,53 @@ def profile(name, seconds):
     print(f"--- {name}: threads")
     print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm --percent-limit 0.5 2>/dev/null | tail -n +6 | head -20"))
     print(f"--- {name}: code")
-    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir symbols --sort comm,dso,symbol --percent-limit 0.4 2>/dev/null | tail -n +6 | cut -c1-170 | head -60"))
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir symbols --sort comm,dso,symbol --percent-limit 0.4 2>&1 | tail -n +6 | cut -c1-170 | head -60"))
+
+
+THREADS = {"SDLThread": "vcpu", "hle-pb": "decode", "hle.render": "render"}
+
+
+def thread_cpu():
+    """CPU time (ms) by thread name: the largest of each name (the vCPU is the busiest SDLThread)."""
+    out = sh(f"for t in /proc/$(pidof {PKG}:native)/task/*; do echo $(cat $t/comm) $(cat $t/schedstat); done")
+    best = {}
+    for l in out.splitlines():
+        w = l.split()
+        if len(w) == 4 and w[0] in THREADS:
+            best[THREADS[w[0]]] = max(best.get(THREADS[w[0]], 0), int(w[1]) / 1e6)
+    return best
+
+
+def draws():
+    """The decoder's count and when it logged it."""
+    l = [x for x in sh("logcat -d -v epoch | grep 'hakuX-hle-pb' | grep -oE '^ *[0-9.]+|swaps [0-9]+|draws [0-9]+' | tail -3").split("\n") if x.strip()]
+    return float(l[0]), int(l[1].split()[1]), int(l[2].split()[1])
+
+
+def scene(iso):
+    """The heavy scene with each build of the core, turn about: CPU time a frame by thread."""
+    print("\n=== scene")
+    files = f"/data/data/{PKG}/files"
+    run("scene", iso, 15)
+    result = {}
+    for lib in ("hakuxcore", "hakuxcore82") * 3:
+        sh(f"am force-stop {PKG}; logcat -c; echo {lib} > {files}/core_library; chmod 644 {files}/core_library")
+        sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
+        time.sleep(12)
+        d0, c0, t0 = draws(), thread_cpu(), time.time()
+        time.sleep(25)
+        d1, c1, t1 = draws(), thread_cpu(), time.time()
+        fps = (d1[1] - d0[1]) / (d1[0] - d0[0])
+        frames = fps * (t1 - t0)
+        per = {k: (c1[k] - c0[k]) / frames for k in c0}
+        loaded = sh("logcat -d | grep -o 'core library: .*' | tail -1").strip()
+        print(f"{lib} ({loaded}): {fps:.1f} fps, {(d1[2] - d0[2]) / max(1, d1[1] - d0[1]):.0f} draws a frame; ms a frame: " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()))
+        result.setdefault(lib, []).append(per)
+    for k in ("vcpu", "decode", "render"):
+        g, n = (min(r[k] for r in result[x]) for x in ("hakuxcore", "hakuxcore82"))
+        print(f"scene {k}: generic {g:.3f} ms, armv8.2 {n:.3f} ms a frame ({(n / g - 1) * 100:+.1f}%)")
+    sh(f"rm {files}/core_library")
+    profile("scene", 8)
 
 
 def bench(iso):
@@ -171,6 +217,9 @@ def main():
         name = os.path.basename(iso)[:-4]
         if name == "bench":
             bench(iso)
+            continue
+        if name == "scene":
+            scene(iso)
             continue
         run(name, iso)
         if name in ("mesh", "triangle"):

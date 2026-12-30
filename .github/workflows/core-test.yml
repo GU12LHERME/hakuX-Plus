@@ -10,7 +10,7 @@ on:
         default: ''
   push:
     branches: [plus]
-    paths: ['tools/ci/core_*', 'tools/ci/xbox_bench/**', '.github/workflows/core-test.yml']
+    paths: ['tools/ci/core_*', 'tools/ci/xbox_*', 'tools/ci/xbox_bench/**', '.github/workflows/core-test.yml']
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
         id: cache
         with:
           path: xbox
-          key: nxdk-${{ hashFiles('tools/ci/core_programs.sh', 'tools/ci/xbox_bench/*') }}
+          key: nxdk-${{ hashFiles('tools/ci/core_programs.sh', 'tools/ci/xbox_scene.py', 'tools/ci/xbox_bench/*') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: bash tools/ci/core_programs.sh xbox
       - uses: actions/upload-artifact@v5

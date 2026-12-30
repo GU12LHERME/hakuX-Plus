@@ -31,6 +31,9 @@ set(TUNE_CPU                    none    CACHE STRING "" FORCE)
 # core alike, e.g. armv8.2-a+fp16+dotprod+rcpc (the Snapdragon 865 up: the
 # RP5, the Odin 3). Empty: FEX's generic armv8-a+crc, the core's NDK default,
 # which runs anywhere but calls out for every atomic read-modify-write.
+# The app packs the core twice (.github/workflows/build.yml): generic, and as
+# HAKUX_CORE_NAME hakuxcore82 for the CPUs with those extensions, which
+# NativeCoreActivity loads where /proc/cpuinfo has them.
 set(HAKUX_ARCH "" CACHE STRING "-march for FEX and the core (empty: generic)")
 if(HAKUX_ARCH)
   set(TUNE_ARCH "${HAKUX_ARCH}" CACHE STRING "" FORCE)

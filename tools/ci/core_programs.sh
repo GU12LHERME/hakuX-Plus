@@ -11,8 +11,9 @@ cd "$work/nxdk"
 git log -1 --format='nxdk %H %ad'
 ls samples
 cp -r "$here/xbox_bench" samples/bench
+python3 "$here/xbox_scene.py" samples/mesh samples/scene
 export NXDK_DIR=$PWD PATH="$PWD/bin:$PATH"
-for s in bench hello triangle mesh sdl_image gamma-fade xaudio winapi_filefind; do
+for s in bench scene hello triangle mesh sdl_image gamma-fade xaudio winapi_filefind; do
   [ -d "samples/$s" ] || continue
   echo "::group::$s"
   if make -C "samples/$s" -j"$(nproc)" > "$work/$s.log" 2>&1; then
