@@ -557,6 +557,7 @@ void nc_dev_aci_init(struct NcVm *vm)
     nc_mmio_register(&dev);
     pthread_t t;
     pthread_create(&t, NULL, pcm_thread, a);
+    pthread_setname_np(t, "nc.ac97");
     pthread_detach(t);
 }
 

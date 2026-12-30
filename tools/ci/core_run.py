@@ -148,8 +148,43 @@ def profile(name, seconds):
     print(sh(f"cd /data/local/tmp; simpleperf record -p $(pidof {PKG}:native) -e cpu-clock -f 2000 --duration {seconds} -o p.data 2>&1 | tail -1"))
     print(f"--- {name}: threads")
     print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort tid,comm --percent-limit 0.5 2>/dev/null | tail -n +7 | head -20"))
+    by_thread(name)
     print(f"--- {name}: the core's code")
     print(sh("cd /data/local/tmp; simpleperf report -i p.data --symfs fs --sort tid,comm,dso,symbol --percent-limit 0.05 2>&1 | grep -vE 'pastel|Thread<' | sed -E 's#/data/app/[^ ]*/lib/arm64/##' | tr -s ' ' | cut -c1-150 | head -90"))
+
+
+def by_thread(name, tops=4):
+    """The busiest threads' code, one by one (SwiftShader's left out); addresses without a symbol by the mapping
+    they are in (the vDSO, code translated for the guest or for the sound's DSPs)."""
+    import re
+    maps = []
+    for l in sh(f"cat /proc/$(pidof {PKG}:native)/maps").splitlines():
+        w = l.split(None, 5)
+        a, b = (int(x, 16) for x in w[0].split("-"))
+        if "x" in w[1]:
+            maps.append((a, b, w[5] if len(w) > 5 else "anonymous"))
+    out = sh("cd /data/local/tmp; simpleperf report -i p.data --symfs fs --sort tid,comm --percent-limit 0.8 2>/dev/null | tail -n +7")
+    tids = [w[1:3] for w in (l.split() for l in out.splitlines()) if len(w) >= 3 and w[1].isdigit() and "Thread<" not in l][:tops]
+    for tid, comm in tids:
+        rows, where, rest = [], {}, {}
+        for l in sh(f"cd /data/local/tmp; simpleperf report -i p.data --symfs fs --tids {tid} --sort dso,symbol 2>/dev/null").splitlines():
+            m = re.match(r"([0-9.]+)% +(\S+(?: \S+)*?) {2,}(.*)", l)
+            if not m:
+                continue
+            p, dso, sym = float(m[1]), m[2], m[3].strip()
+            u = re.match(r"unknown\[\+([0-9a-f]+)\]", sym)
+            if u and "unknown" in dso:
+                at = int(u[1], 16) & 0xFFFFFFFFFFFF
+                k = next((n for a, b, n in maps for x in (at, at | 0x7F0000000000) if a <= x < b), "unmapped")
+                where[k] = where.get(k, 0) + p
+                rest[at & ~0x3F] = rest.get(at & ~0x3F, 0) + p
+            else:
+                dso = dso.rsplit("/", 1)[-1]
+                rows.append((p, dso, sym))
+        print(f"--- {name}: thread {tid} {comm}: no symbol by mapping: {({k: round(v, 1) for k, v in where.items()})}")
+        for p, dso, sym in sorted(rows, reverse=True)[:22]:
+            print(f"  {p:6.2f}% {dso} {sym[:110]}")
+        print("  by 64 bytes: " + ", ".join(f"{a:x} {p:.1f}" for a, p in sorted(rest.items(), key=lambda x: -x[1])[:12]))
 
 
 THREADS = {"hakux.vcpu": "vcpu", "hle-pb": "decode", "hle.render": "render"}

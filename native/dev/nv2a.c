@@ -356,6 +356,7 @@ static void ptimer_start(void)
     pthread_condattr_destroy(&ca);
     pthread_t t;
     pthread_create(&t, NULL, ptimer_thread, NULL);
+    pthread_setname_np(t, "nc.ptimer");
     pthread_detach(t);
     nc_log("hakuX-native", "nv2a: PTIMER alarm in use (alarm %08x, interrupt %s)", ld(NV_PTIMER_ALARM_0),
            ld(NV_PTIMER_INTR_EN_0) & PTIMER_ALARM ? "on" : "off");
@@ -789,6 +790,7 @@ void nc_dev_nv2a_init(void)
     nc_mmio_register(&dev);
     pthread_t t;
     pthread_create(&t, NULL, vblank_thread, NULL);
+    pthread_setname_np(t, "nc.vblank");
     pthread_detach(t);
 }
 

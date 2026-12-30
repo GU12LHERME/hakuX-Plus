@@ -391,6 +391,7 @@ void nc_net_start(void)
         nc_log("hakuX-native-net", "%s: no thread: the NIC has no link", be->name);
         return;
     }
+    pthread_setname_np(t, "nc.net");
     pthread_detach(t);
     __atomic_store_n(&g_net.running, true, __ATOMIC_RELEASE);
     nc_log("hakuX-native-net", "%s: started", be->name);

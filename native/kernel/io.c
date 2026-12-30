@@ -524,6 +524,7 @@ static void close_later(const NcFile *nf)
         pthread_t t;
         g_closer.started = pthread_create(&t, NULL, closer_thread, NULL) == 0;
         if (g_closer.started) {
+            pthread_setname_np(t, "nc.closer");
             pthread_detach(t);
         }
     }
@@ -868,6 +869,7 @@ static bool disc_read_later(NcKernel *k, const NcFile *nf, const uint32_t *a, co
         pthread_t t;
         g_reader.started = pthread_create(&t, NULL, reader_thread, NULL) == 0;
         if (g_reader.started) {
+            pthread_setname_np(t, "nc.reader");
             pthread_detach(t);
         }
     }

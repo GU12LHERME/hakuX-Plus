@@ -730,6 +730,7 @@ void nc_dev_ohci_init(struct NcVm *vm)
 
     pthread_t t;
     pthread_create(&t, NULL, frame_thread, o);
+    pthread_setname_np(t, "nc.usb");
     pthread_detach(t);
     nc_log("hakuX-native-usb", "ohci: %u controller(s) (players %s%s%s%s)%s", players, mask & 1 ? "1" : "",
            mask & 2 ? "2" : "", mask & 4 ? "3" : "", mask & 8 ? "4" : "",

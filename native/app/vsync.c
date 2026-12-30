@@ -43,6 +43,7 @@ void nc_vsync_start(void)
 {
     pthread_t t;
     if (pthread_create(&t, NULL, vsync_thread, NULL) == 0) {
+        pthread_setname_np(t, "nc.vsync");
         pthread_detach(t);
     }
 }

@@ -22,7 +22,7 @@ As imagens do emulador agora são comparadas com as de um Xbox de verdade, com c
 - **Linhas** com a espessura certa em qualquer resolução (antes ficavam com um terço em 3x), e pontos com o tamanho que o jogo pede
 
 ### Som
-- **Mistura completa do console** (com eco e efeitos) agora é a de início: os dois processadores de som são traduzidos para o celular (dsp56300, do projeto Gearmulator) e gastam cerca de um quarto do que gastavam no teste. Se o celular não acompanhar, ou se o jogo ficar mudo nela, o app passa sozinho para a mistura simples
+- **Mistura completa do console** (com eco e efeitos) agora é a de início: os dois processadores de som são traduzidos para o celular (dsp56300, de Matt Borgerson, o mesmo que o xemu usa) e gastam cerca de um quarto do que gastavam no teste. Se o celular não acompanhar, ou se o jogo ficar mudo nela, o app passa sozinho para a mistura simples
 - **Reserva de som**: aumente se ouvir estalos
 - Programas caseiros que tocam só pelo AC'97 agora têm som
 

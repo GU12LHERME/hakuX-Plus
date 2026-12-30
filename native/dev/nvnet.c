@@ -635,6 +635,7 @@ void nc_dev_nvnet_init(struct NcVm *vm)
     if (nc_net_mode() != NC_NET_OFF) {
         pthread_t t;
         pthread_create(&t, NULL, nvnet_thread, s);
+        pthread_setname_np(t, "nc.nvnet");
         pthread_detach(t);
     }
 }

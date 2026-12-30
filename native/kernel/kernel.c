@@ -975,6 +975,7 @@ void nc_kernel_clock_arm(NcKernel *k)
         g_clock_cpu = k->cpu;
         pthread_t t;
         pthread_create(&t, NULL, clock_thread, NULL);
+        pthread_setname_np(t, "nc.clock");
         pthread_detach(t);
         started = true;
     }
