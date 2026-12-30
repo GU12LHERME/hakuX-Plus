@@ -582,7 +582,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     final_combiner(&b, k);
     put(&b, "  outc = clamp(outc, 0.0, 1.0);\n");
     if (k->alpha_test && k->alpha_func < 8) {
-        put(&b, "  { float a = outc.a, r = pc.alpha_ref; if (!(%s)) discard; }\n",
+        put(&b, "  { float a = floor(clamp(outc.a, 0.0, 1.0) * 255.0 + 0.5), r = floor(pc.alpha_ref * 255.0 + 0.5); if (!(%s)) discard; }\n",
             k_cmp[k->alpha_func]);
     }
     if (k->fbfetch & HLE_FB_ZEQ) {

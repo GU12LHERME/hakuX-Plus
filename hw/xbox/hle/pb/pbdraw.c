@@ -2869,6 +2869,34 @@ static uint32_t target_part(uint32_t pa, uint32_t code, const HleFmtInfo *fi, ui
     return dst->id;
 }
 
+/* hakuX Plus: a linear target the coherence doesn't keep (a small one, one the
+ * CPU uses) under a texture that isn't laid out as it is (swizzled, another
+ * pitch or texel size, a small one past whose end the texture runs), over
+ * whose memory the title wrote since: the memory was reused, and what is there
+ * is the texture. The target's image, the CPU's bytes uploaded into it at its
+ * own size and pitch, was sampled for it: nxdk_pgraph_tests' 256 x 256
+ * textures over a 64 x 32 target of an earlier test came out as its 64 x 32
+ * texels, stretched. Superseded until drawn again (mem_supersedes). */
+static bool reused_memory(PbObj *o, const HleFmtInfo *oi, const HleFmtInfo *fi, uint32_t pitch, uint32_t h)
+{
+    uint32_t len;
+    if (!fi || !o->d.pitch || coh_managed(o, &len)) {
+        return false;
+    }
+    if ((fi->flags & HLE_FI_LIN) && oi->bpp == fi->bpp && o->d.pitch == pitch &&
+        (h <= o->d.h || o->d.pitch * o->d.h > WRITEBACK_MAX)) {
+        return false;
+    }
+    if (obj_superseded(o)) {
+        return true;
+    }
+    if (!obj_written(o)) {
+        return false;
+    }
+    o->mem_seq = g_pd.wseq;
+    return true;
+}
+
 /* The texture stage s samples: the object id, 0 if it can't be drawn;
  * *unset when the stage has none (CONTROL0 disabled), *lin when its format
  * is linear (sampled by texel coordinates). */
@@ -2933,7 +2961,9 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
         PbObj *o = &g_pd.objs[i];
         const HleFmtInfo *oi = o->d.pa == pa && !o->cube ? hle_fmt_info(o->d.xfmt) : NULL;
         if (oi && !!(oi->flags & HLE_FI_DEPTH) == want_depth && (!best || o->bound > best->bound) &&
-            (want_depth || !coh_mem_newer(o))) {
+            (want_depth || !coh_mem_newer(o)) &&
+            !reused_memory(o, oi, fi, R(NV097_SET_TEXTURE_CONTROL1 + b) >> 16,
+                           R(NV097_SET_TEXTURE_IMAGE_RECT + b) & 0xFFFF)) {
             best = o;
         }
     }
