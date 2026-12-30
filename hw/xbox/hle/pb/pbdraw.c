@@ -931,7 +931,9 @@ static void mem_supersedes(uint32_t pa, uint32_t len)
     for (unsigned i = 0; i < g_pd.nobjs; i++) {
         PbObj *o = &g_pd.objs[i];
         const HleFmtInfo *fi = o->id && !o->cube ? hle_fmt_info(o->d.xfmt) : NULL;
-        if (!fi || (fi->flags & HLE_FI_DEPTH) || o->written <= o->mem_seq) {
+        /* (a depth target only from its start: what a depth texture samples
+         * there, reused_memory) */
+        if (!fi || (fi->flags & HLE_FI_DEPTH && o->d.pa != pa) || o->written <= o->mem_seq) {
             continue;
         }
         const uint32_t olen = o->d.pitch ? o->d.pitch * o->d.h : o->d.w * o->d.h * (fi->bpp / 8);
@@ -3048,7 +3050,7 @@ static bool reused_memory(PbObj *o, const HleFmtInfo *oi, const HleFmtInfo *fi, 
         (h <= o->d.h || o->d.pitch * o->d.h > WRITEBACK_MAX)) {
         return false;
     }
-    if (obj_superseded(o)) {
+    if (obj_superseded(o) || (oi->flags & HLE_FI_DEPTH && !o->written)) {
         return true;
     }
     if (!obj_written(o)) {
