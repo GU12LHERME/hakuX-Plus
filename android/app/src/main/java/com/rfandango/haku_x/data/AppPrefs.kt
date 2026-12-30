@@ -58,6 +58,11 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(NativeCoreActivity.PREF_FRAME_PACE, true)
     set(value) = sp.edit { putBoolean(NativeCoreActivity.PREF_FRAME_PACE, value) }
 
+  /** The game's threads and their work are told to Android, which keeps the clocks they need (ADPF; read at game start). */
+  var cpuHint: Boolean
+    get() = sp.getBoolean(KEY_CPU_HINT, true)
+    set(value) = sp.edit { putBoolean(KEY_CPU_HINT, value) }
+
   /** Shaders compiled off the render thread, draws needing one skipped meanwhile (read at game start). */
   var asyncShaders: Boolean
     get() = sp.getBoolean(NativeCoreActivity.PREF_ASYNC_SHADERS, true)
@@ -258,6 +263,7 @@ class AppPrefs(context: Context) {
     private const val KEY_PREVIOUS_MIGRATED = "previous_version_migrated"
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_CONSOLE_TIMING = "console_timing"
+    private const val KEY_CPU_HINT = "cpu_hint"
     private const val KEY_SHOW_DEVICE = "show_device"
     private const val KEY_TOUCH_VIBRATE = "touch_vibrate"
     private const val KEY_LIBRARY_SORT = "library_sort"

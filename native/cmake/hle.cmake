@@ -56,6 +56,7 @@ add_library(hakux_hle STATIC
   ${NC_HLE}/tex/xdk_res.c
   ${NC_HLE}/tex/xg_swizzle.c
   ${NC_HLE}/uma/uma.c
+  ${NC_HLE}/util/hint.c
   ${NC_HLE}/util/thread.c
   ${NC_HLE}/vk/back.c
   ${NC_HLE}/vk/display.c

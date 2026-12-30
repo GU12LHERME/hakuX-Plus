@@ -1089,6 +1089,17 @@ static bool covers_display(const PbObj *o)
            o->d.h >= g_pd.disp_h;
 }
 
+/* The surfaces' DMA objects' bases (colour, depth): 0 but in nxdk's programs. */
+static uint32_t g_surf_base[2];
+
+void hle_pbd_surface_base(bool zeta, uint32_t pa)
+{
+    if (g_surf_base[zeta] != pa) {
+        g_surf_base[zeta] = pa;
+        g_pd.rt_dirty = true;
+    }
+}
+
 /* The targets the surface methods describe, bound when they changed. */
 static void sync_rt(void)
 {
@@ -1121,8 +1132,8 @@ static void sync_rt(void)
     g_pd.aa_x = swz ? 1 : sx;
     g_pd.aa_y = swz ? 1 : sy;
     uint32_t cpitch = R(NV097_SET_SURFACE_PITCH) & 0xFFFF, zpitch = R(NV097_SET_SURFACE_PITCH) >> 16;
-    uint32_t cpa = R(NV097_SET_SURFACE_COLOR_OFFSET) & 0x0FFFFFFFu;
-    uint32_t zpa = R(NV097_SET_SURFACE_ZETA_OFFSET) & 0x0FFFFFFFu;
+    uint32_t cpa = (g_surf_base[0] + R(NV097_SET_SURFACE_COLOR_OFFSET)) & 0x0FFFFFFFu;
+    uint32_t zpa = (g_surf_base[1] + R(NV097_SET_SURFACE_ZETA_OFFSET)) & 0x0FFFFFFFu;
     uint32_t cx_fmt = hle_kelvin_color_xfmt(cf, swz);
     uint32_t zx_fmt = (zf == 1 || zf == 2) ? hle_kelvin_depth_xfmt(zf == 2, zfloat, swz) : 0;
     /* no surface where D3D left none: offset 0, or (linear) a pitch short of

@@ -614,4 +614,6 @@
   <string name="settings_touch_vibrate_desc">A light vibration as an on-screen button is pressed. Follows the phone\'s touch feedback.</string>
   <string name="settings_show_device">Temperature and battery</string>
   <string name="settings_show_device_desc">Beside the frame rate: the battery\'s temperature and charge.</string>
+  <string name="settings_cpu_hint">Keep the CPU fast for the game</string>
+  <string name="settings_cpu_hint_desc">Tells Android what the game needs of the CPU, so the clocks don\'t fall between frames; they may when it is the GPU that holds the game back.</string>
 </resources>

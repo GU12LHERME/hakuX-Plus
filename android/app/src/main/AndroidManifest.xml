@@ -22,6 +22,7 @@
     android:appCategory="game"
     android:supportsRtl="true"
     android:theme="@style/Theme.HakuX">
+    <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config" />
 
     <!-- The app's screens (Compose) and the entry for frontends' launches.
          singleTop: a frontend's launch while the library is open comes to

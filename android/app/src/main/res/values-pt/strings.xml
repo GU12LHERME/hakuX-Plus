@@ -615,4 +615,6 @@
   <string name="settings_touch_vibrate_desc">Uma vibração leve ao apertar um botão na tela. Segue a vibração ao toque do celular.</string>
   <string name="settings_show_device">Temperatura e bateria</string>
   <string name="settings_show_device_desc">Ao lado dos FPS: a temperatura e a carga da bateria.</string>
+  <string name="settings_cpu_hint">Manter a CPU rápida para o jogo</string>
+  <string name="settings_cpu_hint_desc">Informa ao Android quanto o jogo precisa da CPU, para ela não desacelerar entre um quadro e outro. Quando quem limita é a GPU, a CPU pode descansar.</string>
 </resources>

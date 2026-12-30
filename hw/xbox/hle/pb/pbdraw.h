@@ -19,6 +19,8 @@ bool hle_pbd_start(void);
 void hle_pbd_stop(void);
 /* A Kelvin method (after the decoder's own handling). */
 void hle_pbd_method(uint32_t m, uint32_t v);
+/* Where the colour (or depth) surface's DMA object starts: its offset counts from there. */
+void hle_pbd_surface_base(bool zeta, uint32_t pa);
 /* n data words of one packet (method m, then +4 each unless noninc). */
 void hle_pbd_run(uint32_t m, bool noninc, const uint32_t *w, uint32_t n);
 /* Decode thread: the guest pointed the display at pa (PCRTC_START). A

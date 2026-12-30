@@ -59,6 +59,8 @@
 #define NV097_SET_FLIP_MODULO                  0x0128u
 #define NV097_FLIP_INCREMENT_WRITE             0x012Cu
 #define NV097_FLIP_STALL                       0x0130u
+#define NV097_SET_CONTEXT_DMA_COLOR            0x0194u
+#define NV097_SET_CONTEXT_DMA_ZETA             0x0198u
 #define NV097_SET_CONTEXT_DMA_SEMAPHORE        0x01A4u
 #define NV097_SET_CONTEXT_DMA_REPORT           0x01A8u
 #define NV097_GET_REPORT                       0x17D0u  /* offset 23:0, type 31:24 (1: z-pass pixels) */
@@ -277,6 +279,8 @@ static bool flip_done(void)
  * hle_pbd_method) and takes no look through the switch. */
 static const bool k_kelvin_acts[2048] = {
     [NV097_SET_FLIP_READ / 4 ... NV097_FLIP_STALL / 4] = true,
+    [NV097_SET_CONTEXT_DMA_COLOR / 4] = true,
+    [NV097_SET_CONTEXT_DMA_ZETA / 4] = true,
     [NV097_SET_CONTEXT_DMA_SEMAPHORE / 4] = true,
     [NV097_SET_CONTEXT_DMA_REPORT / 4] = true,
     [NV097_GET_REPORT / 4] = true,
@@ -330,6 +334,14 @@ static int kelvin(uint32_t m, uint32_t v)
     case NV097_SET_COLOR_CLEAR_VALUE:
         hle_host_gpu_reg_set(NV_PGRAPH_COLORCLEARVALUE, v);
         break;
+    case NV097_SET_CONTEXT_DMA_COLOR:
+    case NV097_SET_CONTEXT_DMA_ZETA: {
+        /* the surfaces' DMA objects: D3D's start at 0; nxdk's pbkit moves
+         * theirs to each buffer and leaves the offsets 0 */
+        const uint32_t inst = ramht_find(v);
+        hle_pbd_surface_base(m == NV097_SET_CONTEXT_DMA_ZETA, inst ? dma_base(inst) : 0);
+        break;
+    }
     case NV097_SET_CONTEXT_DMA_SEMAPHORE:
         g_pb.sem_inst = ramht_find(v);
         break;

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's game dashboard: the performance mode is taken as it is, and the
+     system neither lowers the window's resolution nor caps its frame rate. -->
+<game-mode-config xmlns:android="http://schemas.android.com/apk/res/android"
+  android:supportsPerformanceGameMode="true"
+  android:supportsBatteryGameMode="false"
+  android:allowGameDownscaling="false"
+  android:allowGameFpsOverride="false" />

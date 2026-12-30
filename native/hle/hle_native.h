@@ -40,6 +40,8 @@ void nc_hle_set_vk_loader(void *gipa);
 void nc_hle_set_render_scale(int scale);
 /* Before boot: the decoder's frame pace (the app's "Frame pacing" setting). */
 void nc_hle_set_frame_pace(int on);
+/* The app's "Keep the CPU fast" (util/hint.h); on by default. */
+void nc_hle_set_cpu_hint(int on);
 /* Before boot: the app's "Asynchronous shader compilation" and "Build cached
  * shaders before starting" settings (hw/xbox/hle/vk/pipeasync.h). */
 void nc_hle_set_pipeline_options(bool async, bool prebuild);

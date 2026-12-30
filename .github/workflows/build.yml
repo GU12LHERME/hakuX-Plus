@@ -120,6 +120,12 @@ jobs:
             | head -60 | cut -c1-400 | while IFS= read -r l; do echo "::error::$l"; done
           tail -n 60 build/*.log >> "$GITHUB_STEP_SUMMARY" || true
 
+      # the core with its symbols, for the core test's profile
+      - uses: actions/upload-artifact@v5
+        with:
+          name: core-symbols
+          path: build/native/core/libhakuxcore.so
+          retention-days: 7
       - uses: actions/upload-artifact@v5
         with:
           name: hakuX-Plus-apk

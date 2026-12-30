@@ -149,6 +149,8 @@ int hle_host_render_scale(void);
 /* The decoder's frame pace: the game slows to the render pace instead of
  * simulating ahead of the screen (pb/pbdraw.c g_pace). */
 int hle_host_frame_pace(void);
+/* The performance hints (util/hint.h): the app's setting, on by default. */
+int hle_host_cpu_hint(void);
 /* vkGetInstanceProcAddr of the Vulkan driver to use (a custom driver's or
  * the system's), as a void pointer; NULL if none. */
 void *hle_host_vk_loader(void);

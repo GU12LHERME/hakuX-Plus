@@ -13,6 +13,7 @@
 #include "hw/xbox/hle/hitch.h"
 #include "hw/xbox/hle/host.h"
 #include "hw/xbox/hle/pb/pbdraw.h"
+#include "hw/xbox/hle/util/hint.h"
 #include "hw/xbox/hle/vk/back.h"
 
 HleHitchThr g_hitch_thr[HLE_HT_N];
@@ -116,6 +117,7 @@ void hle_hitch_thread(int slot)
     h->since = hle_prof_now();
     h->act = HLE_ACT_RUN;
     g_h.clk_ok[slot] = pthread_getcpuclockid(pthread_self(), &g_h.clk[slot]) == 0;
+    hle_hint_thread();
 }
 
 void hle_hitch_gpu_done(void)
@@ -521,6 +523,7 @@ void hle_hitch_pb_swap(uint32_t id)
 {
     start();
     window(id);
+    hle_hint_frame();
 }
 
 void hle_hitch_pause(void)

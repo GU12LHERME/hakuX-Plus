@@ -1,6 +1,8 @@
 package com.rfandango.haku_x
 
 import android.app.AlertDialog
+import android.app.GameManager
+import android.app.GameState
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -270,6 +272,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
      * work: the game slows to the render pace instead of simulating ahead
      * of the screen. On by default. */
     args += "pace=${if (settings.framePace) 1 else 0}"
+    args += "hint=${if (AppPrefs(this).cpuHint) 1 else 0}"
     /* The HLE GPU's render scale, 1-4x the title's resolution. */
     args += "scale=${settings.renderScale}"
     /* The picture's shape: auto (the game's), 4:3, 16:9 or stretch. */
@@ -346,6 +349,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     if (AppPrefs(this).networkMode == AppPrefs.NET_LAN) {
       multicastLock = Network.multicastLock(this)
     }
+    setGameState(loading = true)
+    fpsHandler.postDelayed(gameStateRunnable, GAME_STATE_POLL_MS)
     setupOnScreenController()
     setupFpsOverlay()
     setupShaderBuildLine()
@@ -378,6 +383,21 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       nativePaused = want
       nativeSetPaused(want)
       countPlay(running = !want)
+    }
+  }
+
+  /** Android 13's game state: loading (it may raise the clocks) until the game shows a frame. */
+  private val gameStateRunnable = object : Runnable {
+    override fun run() {
+      if (nativeGetFrameShown()) setGameState(loading = false) else fpsHandler.postDelayed(this, GAME_STATE_POLL_MS)
+    }
+  }
+
+  private fun setGameState(loading: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    runCatching {
+      getSystemService(GameManager::class.java)
+        ?.setGameState(GameState(loading, if (loading) GameState.MODE_NONE else GameState.MODE_GAMEPLAY_INTERRUPTIBLE))
     }
   }
 
@@ -1244,6 +1264,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     private const val PAD_RTHUMB = 0x80
 
     private const val FPS_INTERVAL_MS = 500L
+    private const val GAME_STATE_POLL_MS = 1_000L
     private const val PLAY_COUNT_MS = 60_000L
     private const val DEVICE_READ_MS = 5_000L
     /** The FPS and stutter lines' update held back (OverlayPacer): tried again this soon. */

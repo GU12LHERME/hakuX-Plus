@@ -136,10 +136,24 @@ def modded(name, iso):
     sh(f"rm -rf {files}/user_mods {files}/mod_choices.json")
 
 
+def profile(name, seconds):
+    """Where the program's threads spend their time (simpleperf, by the CPU clock)."""
+    symbols = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
+    if symbols:
+        adb("push", symbols, "/data/local/tmp/", check=False)
+    sh("setprop security.perf_harden 0; echo -1 > /proc/sys/kernel/perf_event_paranoid")
+    print(sh(f"cd /data/local/tmp; simpleperf record -p $(pidof {PKG}:native) -e cpu-clock -f 2000 --duration {seconds} -o p.data 2>&1 | tail -2"))
+    print(f"--- {name}: threads")
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm --percent-limit 0.5 2>/dev/null | tail -n +6 | head -20"))
+    print(f"--- {name}: code")
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir symbols --sort comm,dso,symbol --percent-limit 0.4 2>/dev/null | tail -n +6 | cut -c1-170 | head -60"))
+
+
 def bench(iso):
     """The timed program (xbox_bench), and where the core's time goes in it (simpleperf, when Android has it)."""
     print("\n=== bench")
-    run("bench", iso, 5)
+    run("bench", iso, 3)
+    profile("bench", 25)
     end = time.time() + 240
     while time.time() < end and "bench done" not in sh("logcat -d"):
         time.sleep(3)
@@ -159,6 +173,8 @@ def main():
             bench(iso)
             continue
         run(name, iso)
+        if name in ("mesh", "triangle"):
+            profile(name, 8)
         if name == "hello":
             modded(name, iso)
             run(name, iso)

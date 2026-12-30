@@ -169,6 +169,18 @@ void nc_hle_set_frame_pace(int on)
     g_frame_pace = on != 0;
 }
 
+static int g_cpu_hint = 1;
+
+void nc_hle_set_cpu_hint(int on)
+{
+    g_cpu_hint = on != 0;
+}
+
+int hle_host_cpu_hint(void)
+{
+    return g_cpu_hint;
+}
+
 int hle_host_frame_pace(void)
 {
     return g_frame_pace;

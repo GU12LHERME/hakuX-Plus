@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,11 +53,11 @@ import com.rfandango.haku_x.ui.common.notify
 import com.rfandango.haku_x.ui.theme.AppTheme
 import com.rfandango.haku_x.ui.theme.appInDarkTheme
 import com.rfandango.haku_x.ui.update.UpdateDialog
+import java.util.Calendar
+import java.util.GregorianCalendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
-import java.util.GregorianCalendar
 
 /** What the core reads at game start, plus the games folders the library scans. */
 @Composable
@@ -81,6 +82,7 @@ fun SettingsScreen(
   var replacing by remember { mutableStateOf<Uri?>(null) }     /* the folder a pick replaces; null: adds */
   var removing by remember { mutableStateOf<Uri?>(null) }
   var uncapped by remember { mutableStateOf(prefs.uncapped) }
+  var cpuHint by remember { mutableStateOf(prefs.cpuHint) }
   var framePace by remember { mutableStateOf(prefs.framePace) }
   var asyncShaders by remember { mutableStateOf(prefs.asyncShaders) }
   var prebuildShaders by remember { mutableStateOf(prefs.prebuildShaders) }
@@ -207,6 +209,15 @@ fun SettingsScreen(
         checked = framePace,
         onChange = { framePace = it; prefs.framePace = it },
       )
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        SwitchItem(
+          title = stringResource(R.string.settings_cpu_hint),
+          summary = stringResource(R.string.settings_cpu_hint_desc) + " " +
+            stringResource(R.string.settings_applies_next_start),
+          checked = cpuHint,
+          onChange = { cpuHint = it; prefs.cpuHint = it },
+        )
+      }
       ListItem(
         headlineContent = { Text(stringResource(R.string.settings_aspect)) },
         supportingContent = {
