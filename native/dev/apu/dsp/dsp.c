@@ -41,7 +41,7 @@
 static uint32_t read_peripheral(dsp_core_t* core, uint32_t address);
 static void write_peripheral(dsp_core_t* core, uint32_t address, uint32_t value);
 
-static void pram_written(dsp_core_t *core, uint32_t address, uint32_t value)
+static void pram_writes(dsp_core_t *core, uint32_t address, uint32_t value)
 {
     DSPState *dsp = container_of(core, DSPState, core);
     if (dsp->jit) {
@@ -60,7 +60,7 @@ DSPState *dsp_init(void *rw_opaque,
 
     dsp->core.read_peripheral = read_peripheral;
     dsp->core.write_peripheral = write_peripheral;
-    dsp->core.pram_written = pram_written;
+    dsp->core.pram_writes = pram_writes;
 
     dsp->dma.core = &dsp->core;
     dsp->dma.rw_opaque = rw_opaque;
