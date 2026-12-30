@@ -86,6 +86,14 @@ static inline void hrtf_filter_init(HrtfFilter *f)
     memset(f, 0, sizeof(*f));
 }
 
+/* A new sound in the voice: none of the last one's samples left in it. */
+static inline void hrtf_filter_clear_history(HrtfFilter *f)
+{
+    f->buf_pos = 0;
+    memset(f->ch[0].buf, 0, sizeof(f->ch[0].buf));
+    memset(f->ch[1].buf, 0, sizeof(f->ch[1].buf));
+}
+
 static inline void
 hrtf_filter_set_target_params(HrtfFilter *f, float hrir_coeff[2][HRTF_NUM_TAPS],
                               float itd)

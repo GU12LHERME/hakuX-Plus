@@ -287,6 +287,30 @@ def edges(name, iso, base):
         raise SystemExit("error: " + "; ".join(bad))
 
 
+def filters(name):
+    """The ways a picture smaller than the screen is scaled up (the program running stays): each one the same
+    picture as bilinear's but for the edges, which FSR, SGSR and the sharpening leave steeper."""
+    from PIL import Image, ImageChops, ImageStat
+    print(f"\n=== the upscaling filters, on {name}")
+    seen, bad = {}, []
+    for show in ("bilinear", "sgsr", "fsr", "bilinear sharp50", "bilinear sharp100", "fsr sharp50"):
+        sh(f"setprop debug.hakux.present '{show} notrim'; logcat -c")
+        time.sleep(5)
+        im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("L").crop((330, 60, 950, 400))
+        px, (w, h) = im.load(), im.size
+        steep = sorted((abs(px[x + 1, y] - px[x, y]) for y in range(0, h, 2) for x in range(w - 1)), reverse=True)
+        seen[show] = im
+        off = ImageStat.Stat(ImageChops.difference(im, seen["bilinear"])).mean[0]
+        edge = sum(steep[:2000]) / 2000
+        print(f"filter {show}: {off:.2f} from bilinear, edges {edge:.1f}; " +
+              sh("logcat -d -v brief | grep -oE 'present: .* into .*' | tail -1").strip())
+        if off > 12 or edge < 2:
+            bad.append(show)
+    sh("setprop debug.hakux.present ''")
+    if bad:
+        raise SystemExit("error: filters: " + ", ".join(bad))
+
+
 def bench(iso):
     """The timed program (xbox_bench), and where the core's time goes in it (simpleperf, when Android has it)."""
     print("\n=== bench")
@@ -337,6 +361,7 @@ def main():
                 starts(iso)
                 adb("install", "-r", "-d", sys.argv[1])
             run(name, iso)
+            filters(name)
             session(name)
 
 
