@@ -199,7 +199,7 @@ def starts(iso, times=60):
     print(f"starts: {times - bad} of {times} ran")
 
 
-def scene(iso, apks, times=3):
+def scene(iso, apks, times=8):
     """The heavy scene: CPU time a frame by thread, with each APK turn about on this same machine."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
@@ -215,12 +215,18 @@ def scene(iso, apks, times=3):
         d0, c0, t0 = draws(), thread_cpu(), time.time()
         time.sleep(15)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
+        if d1[1] <= d0[1] or d1[0] <= d0[0]:
+            print(f"error: scene {name} stopped at frame {d1[1]}:", d0, d1, c0, c1)
+            print(sh("logcat -d -v time | grep -E 'hakuX' | grep -E 'HANG|hang|stop|Fatal|x86mmio|x87|guest|fault' | tail -30 | cut -c1-900"))
+            print(sh("logcat -d -v time | grep -E 'hakuX' | tail -25 | cut -c1-400"))
+            result.setdefault(name + " stopped", []).append((0, {}))
+            continue
         fps = (d1[1] - d0[1]) / (d1[0] - d0[0])
         per = {k: (c1[k] - c0[k]) / (fps * (t1 - t0)) for k in c0 if k in c1}
         print(f"scene {name}: {fps:.1f} fps, {(d1[2] - d0[2]) / max(1, d1[1] - d0[1]):.0f} draws a frame; ms a frame: " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()))
         result.setdefault(name, []).append((fps, per))
     for name, r in result.items():
-        print(f"scene best {name}: {max(f for f, _ in r):.1f} fps; " + ", ".join(f"{k} {min(p[k] for _, p in r):.3f} ms" for k in r[0][1]))
+        print(f"scene best {name}: {max(f for f, _ in r):.1f} fps; " + ", ".join(f"{k} {min(p[k] for _, p in r):.3f} ms" for k in r[0][1]) + f" ({len(r)} runs)")
 
 
 def bench(iso):
@@ -231,11 +237,12 @@ def bench(iso):
     end = time.time() + 240
     while time.time() < end and "bench done" not in sh("logcat -d"):
         time.sleep(3)
-    print(sh("logcat -d -v brief | grep -oE 'bench [a-z0-9]+ .*'"))
+    print(sh("logcat -d -v brief | grep -oE 'bench [a-z0-9_]+ .*'"))
     print(sh("which simpleperf; ps -T -o TID,PRI,NI,PCPU,CMD -p $(pidof io.github.gu12lherme.hakuxplus:native) | sort -k4 -n -r | head -40"))
 
 
 def main():
+    only = open("tools/ci/core_only").read().split() if os.path.exists("tools/ci/core_only") else []
     adb("root", check=False); time.sleep(2)
     subprocess.run(["adb", "connect", "localhost:5555"], capture_output=True)
     print(sh("getprop ro.build.fingerprint; getprop ro.product.cpu.abilist; getprop ro.hardware.vulkan; id"))
@@ -243,6 +250,8 @@ def main():
     sh("settings put global hidden_api_policy 1; settings put secure immersive_mode_confirmations confirmed")
     for iso in sorted(glob.glob(os.path.join(sys.argv[2], "*.iso")), key=lambda p: (not p.endswith("hello.iso"), p)):
         name = os.path.basename(iso)[:-4]
+        if only and name not in only:
+            continue
         if name == "bench":
             bench(iso)
             if glob.glob("base/*.apk"):
