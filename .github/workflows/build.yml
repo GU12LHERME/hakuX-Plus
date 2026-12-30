@@ -78,16 +78,6 @@ jobs:
             -DNC_DEPS="$HOME/nc-deps" 2>&1 | tee build/native.log
           ninja -C build/native/core hakuxcore 2>&1 | tee -a build/native.log
           bash tools/native/app-libs.sh
-          # the same core for armv8.2 phones (native/cmake/fex.cmake)
-          cmake -S native -B build/native/core82 -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DHAKUX_ARCH=armv8.2-a+fp16+dotprod+rcpc -DHAKUX_CORE_NAME=hakuxcore82 \
-            -DNC_DEPS="$HOME/nc-deps" 2>&1 | tee -a build/native.log
-          ninja -C build/native/core82 hakuxcore 2>&1 | tee -a build/native.log
-          "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
-            -o android/app/src/main/jniLibs/arm64-v8a/libhakuxcore82.so build/native/core82/libhakuxcore82.so
 
       - name: Signing key
         env:
@@ -117,7 +107,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "../out/hakuX-Plus-$v.apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "../out/hakuX-Plus-$v.apk" | grep -E '^(package|minSdk|targetSdk|native-code|application-label(-pt)?):'
           unzip -l "../out/hakuX-Plus-$v.apk" | grep -E 'lib/|classes|patch_catalog|mods/(41560035|56550039|4156005C)'
-          for f in lib/arm64-v8a/libhakuxcore.so lib/arm64-v8a/libhakuxcore82.so lib/arm64-v8a/libSDL3.so assets/patch_catalog.tsv \
+          for f in lib/arm64-v8a/libhakuxcore.so lib/arm64-v8a/libSDL3.so assets/patch_catalog.tsv \
               assets/mods/41560035.1/60fps/mod.txt assets/mods/41560035.1/widescreen/mod.txt \
               assets/mods/56550039.3/60fps/mod.txt assets/mods/4156005C.1/60fps/mod.txt; do
             unzip -l "../out/hakuX-Plus-$v.apk" "$f" > /dev/null || { echo "error: $f isn't in the APK"; exit 1; }
@@ -134,9 +124,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: core-symbols
-          path: |
-            build/native/core/libhakuxcore.so
-            build/native/core82/libhakuxcore82.so
+          path: build/native/core/libhakuxcore.so
           retention-days: 7
       - uses: actions/upload-artifact@v5
         with:

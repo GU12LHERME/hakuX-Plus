@@ -247,7 +247,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     android.os.Process.killProcess(android.os.Process.myPid())
   }
 
-  override fun getLibraries(): Array<String> = arrayOf("SDL3", CoreLibrary.name(this))
+  override fun getLibraries(): Array<String> = arrayOf("SDL3", "hakuxcore")
 
   override fun getArguments(): Array<String> {
     val args = mutableListOf(discArg, hddDir().absolutePath)

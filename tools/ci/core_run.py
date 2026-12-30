@@ -139,22 +139,24 @@ def modded(name, iso):
 def profile(name, seconds):
     """Where the program's threads spend their time (simpleperf, by the CPU clock)."""
     symbols = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else None
-    if symbols:
-        adb("push", symbols, "/data/local/tmp/", check=False)
     sh("setprop security.perf_harden 0; echo -1 > /proc/sys/kernel/perf_event_paranoid")
-    print(sh(f"cd /data/local/tmp; simpleperf record -p $(pidof {PKG}:native) -e cpu-clock -f 2000 --duration {seconds} -o p.data 2>&1 | tail -2"))
+    if symbols:
+        # the core with its symbols under the path the running one has
+        adb("push", symbols, "/data/local/tmp/", check=False)
+        sh(f"cd /data/local/tmp; for l in $(grep -o '/data/app/.*/libhakuxcore[0-9]*.so' /proc/$(pidof {PKG}:native)/maps | sort -u); do "
+           "mkdir -p fs$(dirname $l); cp $(find symbols -name $(basename $l) | head -1) fs$l; done")
+    print(sh(f"cd /data/local/tmp; simpleperf record -p $(pidof {PKG}:native) -e cpu-clock -f 2000 --duration {seconds} -o p.data 2>&1 | tail -1"))
     print(f"--- {name}: threads")
-    print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm --percent-limit 0.5 2>/dev/null | tail -n +6 | head -20"))
-    print(f"--- {name}: code")
-    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symdir /data/local/tmp/symbols --sort comm,dso,symbol --percent-limit 0.3 > r.txt 2>&1; echo exit $?; cut -c1-170 r.txt | head -80; ls symbols/*"))
-    print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort comm,dso --percent-limit 0.3 2>&1 | cut -c1-170 | head -40"))
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --sort tid,comm --percent-limit 0.5 2>/dev/null | tail -n +7 | head -20"))
+    print(f"--- {name}: the core's code")
+    print(sh("cd /data/local/tmp; simpleperf report -i p.data --symfs fs --sort tid,comm,dso,symbol --percent-limit 0.05 2>&1 | grep -vE 'pastel|Thread<' | sed -E 's#/data/app/[^ ]*/lib/arm64/##' | tr -s ' ' | cut -c1-150 | head -90"))
 
 
-THREADS = {"SDLThread": "vcpu", "hle-pb": "decode", "hle.render": "render"}
+THREADS = {"hakux.vcpu": "vcpu", "hle-pb": "decode", "hle.render": "render"}
 
 
 def thread_cpu():
-    """CPU time (ms) by thread name: the largest of each name (the vCPU is the busiest SDLThread)."""
+    """CPU time (ms) of the frame's three threads."""
     out = sh(f"for t in /proc/$(pidof {PKG}:native)/task/*; do echo $(cat $t/comm) $(cat $t/schedstat); done")
     best = {}
     for l in out.splitlines():
