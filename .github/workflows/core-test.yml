@@ -51,6 +51,8 @@ jobs:
         run: |
           [ -n "$RUN" ] || RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=hakuX-Plus-apk&per_page=1" --jq '.artifacts[0].workflow_run.id')
           gh run download "$RUN" -n hakuX-Plus-apk -D out
+          # tools/ci/core_base: a run whose APK the heavy scene is compared with, on the same machine
+          [ -s tools/ci/core_base ] && { gh run download "$(cat tools/ci/core_base)" -n hakuX-Plus-apk -D base || true; }
           gh run download "$RUN" -n core-symbols -D symbols || mkdir -p symbols
       - name: Android
         run: |

@@ -175,28 +175,48 @@ def draws():
             if m:
                 return float(m[1]), int(m[2]), int(m[3])
         time.sleep(1)
-    print(sh("ps -A -o PID,STAT,RSS,PCPU,NAME | grep hakux; logcat -d -b all -v time | grep -iE 'am_|ActivityManager|ActivityTaskManager|hakux|libc |DEBUG|AndroidRuntime|Zygote|lowmemory|lmkd' | grep -v 'hakuX-hle-\\|CompatibilityChange' | tail -90 | cut -c1-260"))
+    print(why_gone())
     raise SystemExit("error: the scene draws nothing")
 
 
-def scene(iso, runs=(("", ""),) * 6):
-    """The heavy scene: CPU time a frame by thread. runs: (name, debug property=value) turn about."""
+def why_gone():
+    return sh("logcat -d -b all -v time | grep -iE 'am_|ActivityManager|ActivityTaskManager|hakux|libc |DEBUG|AndroidRuntime|Zygote|lowmemory|lmkd' | "
+              "grep -vE 'hakuX-hle-|CompatibilityChange|wm_' | tail -70 | cut -c1-260")
+
+
+def starts(iso, times=30):
+    """The program started over and over: each must be running and drawing a few seconds later."""
+    files = f"/data/data/{PKG}/files"
+    run("hello", iso, 4)
+    bad = 0
+    for i in range(times):
+        sh(f"am force-stop {PKG}; logcat -c")
+        started = sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/hello.iso'")
+        time.sleep(3)
+        if "first kernel call" not in sh("logcat -d") or not sh(f"pidof {PKG}:native").strip():
+            bad += 1
+            print(f"start {i} ended:", started, why_gone())
+    print(f"starts: {times - bad} of {times} ran")
+
+
+def scene(iso, apks, times=3):
+    """The heavy scene: CPU time a frame by thread, with each APK turn about on this same machine."""
     print("\n=== scene")
     files = f"/data/data/{PKG}/files"
     run("scene", iso, 15)
     profile("scene", 10)
     result = {}
-    for name, prop in runs:
-        sh(f"am force-stop {PKG}; logcat -c")
-        if prop:
-            sh("setprop {} {}".format(*prop.split("=")))
+    for name, apk in apks * times:
+        if len(apks) > 1:
+            adb("install", "-r", "-d", apk)
+        sh(f"am force-stop {PKG}; sleep 1; logcat -c")
         sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/scene.iso'")
         time.sleep(12)
         d0, c0, t0 = draws(), thread_cpu(), time.time()
-        time.sleep(12)
+        time.sleep(15)
         d1, c1, t1 = draws(), thread_cpu(), time.time()
         fps = (d1[1] - d0[1]) / (d1[0] - d0[0])
-        per = {k: (c1[k] - c0[k]) / (fps * (t1 - t0)) for k in c0}
+        per = {k: (c1[k] - c0[k]) / (fps * (t1 - t0)) for k in c0 if k in c1}
         print(f"scene {name}: {fps:.1f} fps, {(d1[2] - d0[2]) / max(1, d1[1] - d0[1]):.0f} draws a frame; ms a frame: " + ", ".join(f"{k} {v:.3f}" for k, v in per.items()))
         result.setdefault(name, []).append((fps, per))
     for name, r in result.items():
@@ -227,13 +247,15 @@ def main():
             bench(iso)
             continue
         if name == "scene":
-            scene(iso)
+            base = sorted(glob.glob("base/*.apk"))
+            scene(iso, [("before", base[0]), ("now", sys.argv[1])] if base else [("", sys.argv[1])])
             continue
         run(name, iso)
         if name in ("mesh", "triangle"):
             profile(name, 8)
         if name == "hello":
             modded(name, iso)
+            starts(iso)
             run(name, iso)
             session(name)
 
