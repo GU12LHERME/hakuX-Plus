@@ -38,7 +38,6 @@ static void put(Buf *b, const char *fmt, ...)
 bool g_hle_push_ssbo;                   /* ff.h */
 bool g_hle_glsl_zw;                     /* ff.h */
 bool g_hle_glsl_zclamp;                 /* ff.h */
-bool g_hle_fill43;                      /* ff.h */
 bool g_hle_glsl_fixed;                  /* ff.h */
 
 size_t hle_glsl_fixed_slots(char *src, size_t cap)
@@ -325,9 +324,6 @@ size_t hle_ff_vs_glsl(const HleFfVsKey *k, char *buf, size_t cap)
                 HLE_TEXEL_EDGE_GLSL("q")
                 "      s = q * c.w; }\n"
                 "    gl_Position = vec4(s * pc.vp + vec2(-1.0, 1.0) * c.w, c.z, c.w); }\n");
-    }
-    if (k->fill43) {
-        put(&b, HLE_FILL43_GLSL);
     }
     if (k->zclamp && g_hle_glsl_zclamp) {
         put(&b, HLE_ZCLAMP_GLSL);

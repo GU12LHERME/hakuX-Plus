@@ -81,7 +81,6 @@ typedef struct HleFfVsKey {
                                          as two 16-bit halves (a declaration's) */
     uint8_t zclamp;                   /* depth clamped, not clipped (the pipeline's: in
                                          the padding, as HleVshKey's) */
-    uint8_t fill43;                   /* HLE_FILL43_GLSL */
 } HleFfVsKey;
 
 /* The FF uniform block (set 1, binding 0: the dynamic window the vertex
@@ -251,23 +250,6 @@ extern bool g_hle_glsl_zw;
 extern bool g_hle_glsl_zclamp;
 #define HLE_ZCLAMP_GLSL \
     "  if (gl_Position.w > 0.0) gl_Position.z = clamp(gl_Position.z, 0.0, gl_Position.w);\n"
-
-/* hakuX Plus: a game widened to 16:9 by a patch of its camera still sizes the
- * effects it lays over the whole picture (a lightning's flash, a fade) for
- * the 4:3 one, as a square or a 4:3 rectangle right in front of the camera:
- * the sides stayed without them (Ultimate Spider-Man's storm). With a mod
- * that says so (mod.txt "effects: 4:3", the app's fill43=1), a blended draw
- * that writes no depth has its corners on such a rectangle's (3/4 of the way
- * to each side, past the top and the bottom, on the diagonal of one of the
- * two shapes) moved out to the sides. */
-extern bool g_hle_fill43;
-#define HLE_FILL43_GLSL \
-    "  if (gl_Position.w > 0.0) {\n" \
-    "    vec2 a = abs(gl_Position.xy / gl_Position.w);\n" \
-    "    if (a.x > 0.735 && a.x < 1.0 && a.y > 0.99 &&\n" \
-    "        min(abs(a.y / a.x - 16.0 / 9.0), abs(a.y / a.x - 4.0 / 3.0)) < 0.02)\n" \
-    "      gl_Position.x *= max(4.0 / 3.0, 1.01 / a.x);\n" \
-    "  }\n"
 
 /* No descriptor indexing (HleCaps.bindless off: Mali's Bifrost, PowerVR's
  * Rogue): a pixel shader's bindless arrays become the draw's own set (vk/draw.c

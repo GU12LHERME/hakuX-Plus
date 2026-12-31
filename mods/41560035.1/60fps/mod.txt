@@ -19,3 +19,10 @@ author: Jao12345 (Xbox Magic Patches), hakuX Plus
 0x00096958: D8 89 48 00 -> 59 6F 09 00
 0x0026B04D: D8 89 48 00 -> 59 6F 09 00
 0x002E7143: D8 89 48 00 -> 59 6F 09 00
+# hakuX Plus: a frame's update ended with a wait for its 1/30 (now 1/60) of a
+# second in whole milliseconds: 17 of them, more than a refresh takes, so that
+# one refresh in 21 showed no new frame (57 a second). The wait goes, the
+# picture's flip keeps the time; the wait at the frame's start, for a time of
+# 0 in the game's, is for 1/64 s, so that no step is shorter than 16 ms.
+0x0017D5A6: 74 2D -> EB 2D
+0x0017D4AB: 0F 2F 05 4C 78 50 00 -> 0F 2F 05 94 90 48 00
