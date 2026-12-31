@@ -4278,8 +4278,15 @@ static void vertices_land(uint32_t from, uint32_t len)
         if (o->d.pa >= from + len || !coh_len(o, &olen) || o->d.pa + olen <= from || obj_superseded(o)) {
             continue;
         }
-        v = MAX(v, coh_land(o));
+        const uint64_t l = coh_land(o);
+        v = MAX(v, l);
         v = o->land_last > done ? MAX(v, o->land_last) : v;
+        if (g_dlog_left > 0) {
+            hle_log("hakuX-hle-pb", "vertices %08x+%x over target %u (%08x): lands %llu, last %llu of %llu; written "
+                    "%llu synced %llu, memory %s", from, len, o->id, o->d.pa, (unsigned long long)l,
+                    (unsigned long long)o->land_last, (unsigned long long)done, (unsigned long long)o->written,
+                    (unsigned long long)o->synced, coh_mem_newer(o) ? "newer" : "not newer");
+        }
     }
     for (unsigned i = 0; i < WB_NOTES; i++) {
         if (g_wbn[i].v > done && g_wbn[i].pa < from + len && from < g_wbn[i].pa + g_wbn[i].len) {
@@ -5716,6 +5723,10 @@ static void coh_first_write(PbObj *o, bool full)
     if (!coh_mem_newer(o)) {
         rt_cpu_sync(o->id);                 /* the CPU's rows (a target the old paths keep) */
         return;
+    }
+    if (g_dlog_left > 0) {
+        hle_log("hakuX-hle-pb", "target %u (%08x): its memory goes in first (written %llu synced %llu)%s", o->id,
+                o->d.pa, (unsigned long long)o->written, (unsigned long long)o->synced, full ? ", none needed" : "");
     }
     /* the image gets the memory before the GPU draws over it (a clear of all
      * of it needs none of it) */
