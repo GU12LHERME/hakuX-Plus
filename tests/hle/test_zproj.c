@@ -121,9 +121,10 @@ static void city(float n, float f, double range, bool viewport, double was, doub
     unsigned cnt = 0, missed = 0;
     for (int fr = 0; fr < 200; fr++) {
         const float eye[3] = { (float)rnd(-range, range), (float)rnd(5, 80), (float)rnd(-range, range) };
+        const double yaw = rnd(0, 6.283), pitch = rnd(-0.4, 0.2);
         M cam;
         float ahead[3];
-        camera(cam, eye, rnd(0, 6.283), rnd(-0.4, 0.2), n, f, viewport, ahead);
+        camera(cam, eye, yaw, pitch, n, f, viewport, ahead);
         for (int t = 0; t < 8; t++) {
             double d[2] = { 0 }, raw[2] = { 0 };
             for (int m = 0; m < 2; m++) {

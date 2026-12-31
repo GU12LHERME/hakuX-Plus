@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-#define GRAINS 4.0                      /* a matrix product's sums: a few of their last places */
+#define GRAINS 6.0                      /* a matrix product's sums: a few of their last places */
 #define EPS 5.9604644775390625e-8       /* 2^-24: half a float's last place at 1.0 */
 
 void hle_zproj_init(HleZProj *p)
@@ -86,14 +86,18 @@ void hle_zproj_draw(HleZProj *p, const HleVshZRows *r, const float (*c)[4], doub
     if (!isfinite(x) || !isfinite(y) || y == 0.0) {
         return;
     }
-    const double tol = sa * GRAINS * fmin(fmin(grain(w1), grain(z1) / fabs(a)), 1.0 / 64.0) + 4.0 * EPS * sa * fabs(w1);
+    /* the last place a sum was rounded at shows in either row's number, by
+     * chance too fine in one or too coarse: the coarser one's till enough
+     * draws have shown how far they stray */
+    const double gw = grain(w1), gz = grain(z1) / fabs(a), eps = 4.0 * EPS * sa * fabs(w1);
+    const double fine = sa * GRAINS * fmin(gw, gz) + eps, coarse = sa * GRAINS * fmax(gw, gz) + eps;
     int best = -1;
     double bd = 0.0, by = 0.0;
     for (unsigned i = 0; i < p->n; i++) {
         const HleZProjEnt *e = &p->e[i];
         /* with its A: this draw's own is rounded, times a distance that may be large */
         const double ye = (1.0 - e->x) * w1 - s * z1;
-        const double t = fmin(fmax(tol, fmax(e->tol, e->tol_now)), 0.25 * fabs(e->y));
+        const double t = fmin(fmax(e->total < 256 ? coarse : fine, fmax(e->tol, e->tol_now)), 0.25 * fabs(e->y));
         const double d = fabs(ye - e->y);
         /* two that both fit: the one more was drawn with (the other is a
          * rounding that went past its bound once) */
@@ -125,7 +129,7 @@ void hle_zproj_draw(HleZProj *p, const HleVshZRows *r, const float (*c)[4], doub
     e->sy += by - e->y;
     e->n++;
     e->total++;
-    give(p, bd + tol, out);
+    give(p, bd + fine, out);
     /* the program's own offset is no rounding: it stays */
     out[0] = (float)(e->x - off);
 }
