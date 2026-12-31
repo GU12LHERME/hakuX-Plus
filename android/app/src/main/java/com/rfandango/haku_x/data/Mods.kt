@@ -114,11 +114,13 @@ object ModCatalog {
     val out = mutableListOf<CheatInfo>()
     var name: String? = null
     var note = ""
+    var ownNote = false
     var once = false
     val code = mutableListOf<String>()
     fun flush() {
       name?.let { out += CheatInfo(it, note, once, code.toList()) }
       note = ""
+      ownNote = false
       once = false
       code.clear()
     }
@@ -130,9 +132,13 @@ object ModCatalog {
         continue
       }
       if (name == null) continue
-      val h = header(line)
+      val (key, value) = header(line) ?: ("" to "")
+      val lang = Locale.getDefault().language
       when {
-        h?.first == "note" -> note = h.second
+        key == "name-$lang" -> name = value
+        key == "note-$lang" -> { note = value; ownNote = true }
+        key == "note" -> if (!ownNote) note = value
+        key.startsWith("name-") || key.startsWith("note-") -> Unit
         line.equals("once", ignoreCase = true) -> once = true
         else -> code += line
       }

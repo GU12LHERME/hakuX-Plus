@@ -1,5 +1,14 @@
 # hakuX Plus
 
+## 1.3.0-plus.10
+
+### Ultimate Spider-Man
+Três cheats, em **Mods e cheats** ou no menu durante o jogo (feitos a partir do código do jogo; ainda não testados no jogo rodando):
+- **Todos os trajes e extras**: abre tudo no menu de extras do jogo, inclusive os trajes
+- **Sem dano**: os golpes não tiram vida do herói
+- **Jogar com o Venom a qualquer hora**: mostra no menu de pausa a troca de herói, que o jogo só libera depois da história. É para usar na cidade, fora de missões, com um save separado
+- Os controles de jogador do jogo só existem para três personagens: Homem-Aranha, Venom e Peter Parker. Os outros vilões não têm como ser controlados só com um cheat
+
 ## 1.3.0-plus.9
 
 ### Som

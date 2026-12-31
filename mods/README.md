@@ -89,7 +89,8 @@ once
 w8 0x0060F100 0xFF
 ```
 
-- `[<name>]` starts a cheat. `note:` is shown under its name; `once` writes
+- `[<name>]` starts a cheat. `note:` is shown under its name (`name-pt: ...` and
+  `note-pt: ...` are both in that language); `once` writes
   it once when it is turned on (or the game starts with it on) instead of
   every frame.
 - Code lines run in order every frame (each vblank) while the cheat is on:
