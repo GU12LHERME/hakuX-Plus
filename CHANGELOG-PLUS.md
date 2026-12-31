@@ -14,6 +14,8 @@
   - Constantes lidas fora da faixa valem zero
 - **Tremido no 3D em 2x e 3x**: uma regra feita para menus e filmes puxava para a borda do pixel qualquer ponto que caísse perto do centro dele. Em 3D isso acontece por acaso, em cerca de 40 de cada 10 mil pontos por quadro, e cada um pulava 1/3 de pixel. Agora a regra só vale para imagens planas
 - **Profundidade dada pelo sombreador de pixels** (`texm3x2depth`), que era ignorada (conferida só pelo código: não há jogo nos testes)
+- **Imagens que o jogo desenha e depois relê da memória** (texturas montadas pela GPU, como rostos e personagens de menus): às vezes a imagem não chegava à memória, e o jogo usava a antiga ou uma vazia. Era uma corrida entre duas partes do emulador, que vem do hakuX original. Num teste, falhava em 37 de 311 vezes
+- **Peças com dados de outra peça**: se o emulador precisasse esperar a GPU no meio de um desenho, os pontos e números desse desenho já podiam ser sobrescritos. Agora ficam guardados até o desenho ser feito
 - O tamanho dos pontos não muda no meio de um desenho, como no console
 - Na primeira vez em cada jogo depois da atualização os sombreadores são refeitos, e o jogo pode engasgar mais que o normal
 

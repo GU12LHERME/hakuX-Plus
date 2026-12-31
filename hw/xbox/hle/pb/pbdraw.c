@@ -5111,6 +5111,8 @@ static void coh_adopt(void)
             o->synced = l->written;
             o->snap = l->snap;
             o->mn_epoch = 0;
+        } else if (o && !l->landed && o->land_v == l->v) {
+            o->land_v = 0;                  /* dropped: the next to need it asks again */
         }
         __atomic_sub_fetch(&g_coh.done, 1, __ATOMIC_ACQ_REL);
         __atomic_store_n(&l->state, 0, __ATOMIC_RELEASE);
@@ -5321,8 +5323,12 @@ static uint64_t coh_land(PbObj *o)
         rb->w = o->d.w;
         rb->h = o->d.h;
         hle_barrier_arm_keep(o->d.pa, len, v, false);
-        hle_fe_commit();
+        /* hakuX Plus: queued before the command: the render thread tells the
+         * landing as it records the copy (hle_tl_land_copied), and one it
+         * recorded first landed nothing: the memory stayed as it was, one time
+         * in ten where the render thread waited for work */
         queued = hle_tl_land_swz(v, fb - 1, o->d.pa, o->d.w, o->d.h, fi->bpp / 8, coh_landed, token);
+        hle_fe_commit();
     } else {
         rb->pa = o->d.pa;
         rb->pitch = o->d.pitch;
