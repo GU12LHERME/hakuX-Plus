@@ -4,7 +4,4 @@ description-pt: Até 60 quadros por segundo em vez de 30.
 author: icup321, Jao12345
 
 [default.xbe]
-# The jump that waits for the second vblank (a short one: elsewhere is
-# another version of the game, left alone).
-0x00011E72: 7? ?? -> 90 90
-0x00011E72: EB ?? -> 90 90
+0x00011E72: 90 90

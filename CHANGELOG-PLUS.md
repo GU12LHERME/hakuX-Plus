@@ -31,7 +31,6 @@ Em 3x, 2.631 cenas iguais às do console (eram 2.453).
 
 ### Patches
 - **Ultimate Spider-Man a 60 fps**: tempos que o jogo conta em quadros ficavam com metade da duração. Agora duram o mesmo que a 30 fps
-- **Marvel: Ultimate Alliance a 60 fps**: só é aplicado se o código esperado estiver no lugar
 
 ## 1.3.0-plus.4
 
