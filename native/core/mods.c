@@ -89,22 +89,43 @@ static bool xbe_offset(const HleXbeInfo *x, uint32_t va, uint32_t len, uint32_t 
     return false;
 }
 
-static unsigned hex_bytes(const char *s, uint8_t *out, unsigned cap, const char **end)
+/* Hex pairs; with a mask (the bytes a patch expects there), a ? is a digit
+ * that may be any. */
+static bool hex_digit(char c, bool any)
+{
+    return isxdigit((unsigned char)c) || (any && c == '?');
+}
+
+static unsigned hex_bytes(const char *s, uint8_t *out, uint8_t *mask, unsigned cap, const char **end)
 {
     unsigned n = 0;
     for (;;) {
         while (*s == ' ' || *s == '\t') {
             s++;
         }
-        if (!isxdigit((unsigned char)s[0]) || !isxdigit((unsigned char)s[1]) || n == cap) {
+        if (!hex_digit(s[0], mask) || !hex_digit(s[1], mask) || n == cap) {
             break;
         }
-        char b[3] = {s[0], s[1], 0};
+        char b[3] = {s[0] == '?' ? '0' : s[0], s[1] == '?' ? '0' : s[1], 0};
+        if (mask) {
+            mask[n] = (uint8_t)((s[0] == '?' ? 0 : 0xF0) | (s[1] == '?' ? 0 : 0x0F));
+        }
         out[n++] = (uint8_t)strtoul(b, NULL, 16);
         s += 2;
     }
     *end = s;
     return n;
+}
+
+/* The bytes there are the ones a patch expects (n: how many; none: any) */
+static bool expected(const uint8_t *cur, const uint8_t *old, const uint8_t *mask, unsigned n)
+{
+    for (unsigned i = 0; i < n; i++) {
+        if ((cur[i] ^ old[i]) & mask[i]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /* The patches of the mods on (applied) and off, for memory a savestate
@@ -220,7 +241,7 @@ void nc_mods_host_patch(const char *host, uint64_t off, void *buf, size_t len)
 
 /* A patch line of a [$u\...] section, parsed (patch); none without an update. */
 static void patch_update(NcDisc *disc, const char *xbe, const char *mod, uint32_t va, const uint8_t *old,
-                         unsigned nold, const uint8_t *neu, unsigned nnew, bool on)
+                         const uint8_t *mask, unsigned nold, const uint8_t *neu, unsigned nnew, bool on)
 {
     char host[320];
     HleXbeInfo x;
@@ -232,10 +253,10 @@ static void patch_update(NcDisc *disc, const char *xbe, const char *mod, uint32_
         nc_log("hakuX-native-mods", "%s: [%s] isn't an XBE", mod, xbe);
     } else if (!xbe_offset(&x, va, nnew, &off) || !host_read(host, off, cur, nnew)) {
         nc_log("hakuX-native-mods", "%s: [%s] %08x: not in the XBE's file", mod, xbe, va);
+    } else if (!expected(cur, old, mask, nold)) {
+        nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
     } else if (!on) {
         remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, false);
-    } else if (nold && memcmp(cur, old, nold)) {
-        nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
     } else if (g_nhp < MAX_HOST_PATCHES && (g_hp[g_nhp].bytes = malloc(nnew))) {
         HostPatch *p = &g_hp[g_nhp++];
         snprintf(p->host, sizeof(p->host), "%s", host);
@@ -256,18 +277,22 @@ static void patch(NcDisc *disc, const char *xbe, const char *mod, const char *li
     while (*colon == ' ') {
         colon++;
     }
-    uint8_t old[256], neu[256];
+    uint8_t old[256], neu[256], mask[256];
     const char *p = colon;
     unsigned nold = 0, nnew = 0;
     if (*colon == ':') {
-        nnew = hex_bytes(colon + 1, neu, sizeof(neu), &p);
+        nnew = hex_bytes(colon + 1, neu, mask, sizeof(neu), &p);
         while (*p == ' ' || *p == '\t') {
             p++;
         }
         if (p[0] == '-' && p[1] == '>') {
             memcpy(old, neu, nnew);
             nold = nnew;
-            nnew = hex_bytes(p + 2, neu, sizeof(neu), &p);
+            nnew = hex_bytes(p + 2, neu, NULL, sizeof(neu), &p);
+        } else {
+            for (unsigned i = 0; i < nnew; i++) {
+                nnew = mask[i] == 0xFF ? nnew : 0;      /* (a ? in what is written) */
+            }
         }
         while (*p == ' ' || *p == '\t') {
             p++;
@@ -278,7 +303,7 @@ static void patch(NcDisc *disc, const char *xbe, const char *mod, const char *li
     if (*colon != ':' || !nnew || (nold && nold != nnew) || (*p && *p != '#')) {
         nc_log("hakuX-native-mods", "%s: [%s] \"%s\": not a patch", mod, xbe, line);
     } else if (is_update(xbe)) {
-        patch_update(disc, xbe, mod, va, old, nold, neu, nnew, on);
+        patch_update(disc, xbe, mod, va, old, mask, nold, neu, nnew, on);
     } else if (!xbe_info(disc, xbe, &x)) {
         nc_log("hakuX-native-mods", "%s: [%s] isn't an XBE on the disc", mod, xbe);
     } else if (!xbe_offset(&x, va, nnew, &off)) {
@@ -286,14 +311,15 @@ static void patch(NcDisc *disc, const char *xbe, const char *mod, const char *li
     } else if (!on) {
         NcDiscFile f;
         uint8_t orig[256];
-        if (nc_disc_find_orig(disc, xbe, &f) && nc_disc_read_orig(disc, &f, off, orig, nnew)) {
+        if (nc_disc_find_orig(disc, xbe, &f) && nc_disc_read_orig(disc, &f, off, orig, nnew) &&
+            expected(orig, old, mask, nold)) {
             remember(&g_mp, &g_nmp, xbe, va, orig, neu, nnew, false);
         }
     } else {
         NcDiscFile f;
         uint8_t cur[256];
         if (!nc_disc_find(disc, xbe, &f) || !nc_disc_read(disc, &f, off, cur, nnew) ||
-            (nold && memcmp(cur, old, nold))) {
+            !expected(cur, old, mask, nold)) {
             nc_log("hakuX-native-mods", "%s: [%s] %08x: other bytes there, skipped", mod, xbe, va);
         } else if (nc_disc_overlay_patch(disc, xbe, off, neu, nnew)) {
             remember(&g_mp, &g_nmp, xbe, va, cur, neu, nnew, true);

@@ -50,7 +50,7 @@ author: someone
 - `[<file>]` starts the patches of an XBE on the disc, by its path there
   (`default.xbe`, `doa2.xbe`, `bin\game.xbe`). Each line is a virtual
   address, a colon and the bytes written there (hex pairs). `old -> new`
-  checks the bytes first: a patch whose bytes differ is skipped and logged
+  checks the bytes first (`?` for a digit that may be any: `7? ??`): a patch whose bytes differ is skipped and logged
   (the wrong disc or another mod's patch). Patches change the XBE as it is
   read, so sections the game loads later are patched too.
 - `[$u\default.xbe]` starts the patches of the game's Xbox Live title
