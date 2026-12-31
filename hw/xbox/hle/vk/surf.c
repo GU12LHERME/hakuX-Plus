@@ -589,7 +589,6 @@ VkImage hle_surf_down(VkCommandBuffer cb, HleVkSurf *o, VkImageLayout layout,
     if (!d) {
         return VK_NULL_HANDLE;
     }
-    bool lin = fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     hle_img_barrier(cb, d, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageBlit2 r = {
@@ -603,7 +602,12 @@ VkImage hle_surf_down(VkCommandBuffer cb, HleVkSurf *o, VkImageLayout layout,
         .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
         .srcImage = o->img, .srcImageLayout = layout,
         .dstImage = d, .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        .regionCount = 1, .pRegions = &r, .filter = lin ? VK_FILTER_LINEAR : VK_FILTER_NEAREST };
+        /* hakuX Plus: one of the pixels a pixel of the console's was drawn as,
+         * not their mean: memory is what the title reads as data (vertices, a
+         * packed value, another format), and at 2x the filter fell between four
+         * of them, values never drawn. At 3x it fell on the middle one, which
+         * is this one. */
+        .regionCount = 1, .pRegions = &r, .filter = VK_FILTER_NEAREST };
     T.vkCmdBlitImage2(cb, &bi);
     hle_img_barrier(cb, d, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
