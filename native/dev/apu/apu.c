@@ -426,6 +426,7 @@ static bool frames_stopped(MCPXAPUState *d)
 #define AUTO_SILENT 96          /* EP frames (5.3 ms each): half a second */
 #define AUTO_HEARD 24
 #define AUTO_FADE (1.0f / 12)   /* an EP frame's step: 64 ms the whole way */
+#define AUTO_LOUD 512           /* over a hundredth of full scale: heard, whatever the voices' mix */
 
 static int peak_of(const int16_t (*b)[2])
 {
@@ -439,7 +440,7 @@ static int peak_of(const int16_t (*b)[2])
 static void auto_mix(MCPXAPUState *d)
 {
     const int dsp = peak_of((const int16_t (*)[2])d->monitor.frame_buf);
-    const int vp = peak_of((const int16_t (*)[2])d->monitor.vp_buf);
+    const int vp = d->monitor.vp_mix ? peak_of((const int16_t (*)[2])d->monitor.vp_buf) : 0;
     /* 40 dB under the VP's: the DSPs' mix has the same voices, at the
      * volumes the game set */
     const bool silent = vp >= 256 && dsp < vp / 100;
@@ -472,6 +473,10 @@ static void auto_mix(MCPXAPUState *d)
             }
         }
     }
+    /* The voices are mixed here a second time only while that can matter:
+     * the DSPs' output low enough to be a silent one's (100 times under the
+     * loudest there is), or this mix heard. */
+    d->monitor.vp_mix = d->dsp_auto.to_vp || to > 0 || dsp < AUTO_LOUD;
     if (d->dsp_auto.left && to >= 1) {
         g_apu_config.use_dsp = 0;       /* mcpx_apu_update_dsp_preference, at the next frame */
     }
@@ -543,7 +548,7 @@ static void se_frame(MCPXAPUState *d)
     mcpx_apu_dsp_frame(d, mixbins);
 
     if ((d->ep_frame_div + 1) % 8 == 0) {
-        if (d->monitor.vp_mix) {
+        if (d->monitor.vp_auto) {
             auto_mix(d);
         }
         if (0 <= g_apu_config.volume_limit && g_apu_config.volume_limit < 1) {

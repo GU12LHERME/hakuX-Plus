@@ -35,7 +35,7 @@ void mcpx_apu_update_dsp_preference(MCPXAPUState *d)
         const bool jit = g_apu_config.dsp_jit && dsp_set_jit(d->gp.dsp, true) && dsp_set_jit(d->ep.dsp, true);
         nc_log("hakuX-apu", "the DSPs by %s", jit ? "their JIT" : "the interpreter");
     }
-    d->monitor.vp_mix = g_apu_config.use_dsp == 2;
+    d->monitor.vp_mix = d->monitor.vp_auto = g_apu_config.use_dsp == 2;
 
     if (g_apu_config.use_dsp) {
         d->monitor.point = MCPX_APU_DEBUG_MON_GP_OR_EP;

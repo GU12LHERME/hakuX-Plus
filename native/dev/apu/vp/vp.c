@@ -2032,7 +2032,9 @@ static void voice_process(MCPXAPUState *d, uint8_t *c,
         /* a 3D voice's bins are each an ear's (6, 8, 7, 9 as DirectSound
          * sets them: left front and back, right front and back) */
         const int ch = ears ? vp_bin_ear(bin[b]) : b % channels;
-        mix_one_bin(mixbins[bin[b]], channel_buf[ch], g);
+        if (g != 0.0f) {                /* most of a voice's eight are muted */
+            mix_one_bin(mixbins[bin[b]], channel_buf[ch], g);
+        }
     }
 
     if (own_mix) {

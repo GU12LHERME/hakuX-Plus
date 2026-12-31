@@ -116,7 +116,8 @@ typedef struct MCPXAPUState {
         McpxApuDebugMonitorPoint point;
         int16_t frame_buf[256][2]; // 1 EP frame (0x400 bytes), queued to the output
         int16_t vp_buf[256][2];    // the VP's own mix of it, kept beside the DSPs' (use_dsp 2)
-        bool vp_mix;               // vp_buf is made
+        bool vp_mix;               // vp_buf is made (this EP frame: apu.c auto_mix)
+        bool vp_auto;              // ... when it's needed (use_dsp 2)
         int fifo_capacity_bytes;
         int device_buffer_bytes;
         int queued_bytes_low, queued_bytes_high;
