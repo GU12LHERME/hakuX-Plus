@@ -78,6 +78,8 @@ jobs:
           docker ps -a; docker logs android | tail -40; docker exec android logcat -d | tail -80 || true
           exit 1
       - name: Over and over
+        env:
+          MACHINE: ${{ matrix.machine }}
         run: |
           if [ -s tools/ci/stress_pictures ]; then
             IFS='|' read -r minutes scale suites < <(head -1 tools/ci/stress_pictures)

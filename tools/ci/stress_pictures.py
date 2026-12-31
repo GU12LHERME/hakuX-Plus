@@ -5,7 +5,8 @@ import collections, glob, os, shutil, subprocess, sys, time
 import numpy as np
 from PIL import Image
 
-minutes, scale, only, apks = float(sys.argv[1]), sys.argv[2], sys.argv[3], [a.split("=", 1) for a in sys.argv[4:]]
+minutes, scale, only, apks = float(sys.argv[1]), sys.argv[2], sys.argv[3].split('/'), [a.split("=", 1) for a in sys.argv[4:]]
+only = only[int(os.environ.get("MACHINE", "0")) % len(only)]      # "a,b/c": some machines a and b, the others c
 PKG, ADB = "io.github.gu12lherme.hakuxplus", ["adb", "-s", "localhost:5555"]
 
 
