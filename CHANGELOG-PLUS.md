@@ -10,11 +10,12 @@ Sem funções novas: só o que já existia, melhor. Os números são dos testes 
 - **Mistura completa do som**: cerca de 23% mais leve, com o mesmo volume
 
 ### Quadros atrasados e travadas
-- **Quadros que demoravam o dobro**: um aviso da GPU podia ser perdido, e o jogo só andava no quadro seguinte. Nos dois programas de teste, 96 em 16.611 quadros antes, 1 em 16.704 agora
-- **Travada rara**: a GPU parava de ler comandos antes de avisar que a fila estava vazia, e o programa esperava para sempre. No teste, 3 em 2.973 aberturas antes, nenhuma em 4.631 depois
+- **Quadros que demoravam o dobro**: um aviso da GPU podia ser perdido, e o jogo só andava no quadro seguinte. Nos dois programas de teste, 225 em 16.451 quadros antes, 1 em 16.698 agora
+- **Travada rara**: a GPU parava de ler comandos antes de avisar que a fila estava vazia, e o programa esperava para sempre. No teste, 3 em 2.973 aberturas antes, nenhuma em 6.077 depois
+- **Cópias de imagem maiores que o destino** param no fim do bloco de memória, como no console. Antes passavam por cima da memória seguinte: um teste parava em 137 de 139 vezes, agora em nenhuma de 139
 
 ### Imagem
-Das cerca de 3.700 cenas de teste, 2.579 saem iguais às do Xbox de verdade (eram 2.412).
+Das cerca de 3.700 cenas de teste, 2.580 saem iguais às do Xbox de verdade (eram 2.412).
 
 - **Relevo, água, calor e vidro**: a matriz das distorções era lida na ordem errada, e o brilho delas parava em 1
 - **Reflexos** com olhar constante
@@ -24,7 +25,7 @@ Das cerca de 3.700 cenas de teste, 2.579 saem iguais às do Xbox de verdade (era
 - Texturas com paleta trocada, com sinal e comprimidas; pontos grandes
 
 ### Resolução alta
-Em 3x, 2.627 cenas iguais às do console (eram 2.453).
+Em 3x, 2.631 cenas iguais às do console (eram 2.453).
 
 - Em 2x e 3x, uma imagem copiada de volta para a memória era perdida quando o jogo usava mais de oito tamanhos diferentes
 
