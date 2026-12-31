@@ -41,7 +41,6 @@
 #include <sys/system_properties.h>
 #include "hw/xbox/hle/hle.h"
 #include "hw/xbox/hle/prop.h"
-#include "hw/xbox/hle/shader/ff.h"
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -227,6 +226,17 @@ EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nati
                                                                                         jint index, jboolean on)
 {
     nc_cheat_set(index, on);
+}
+
+/* The menu's Report a defect: what the next frames draw, in the file path. */
+EXPORT JNIEXPORT void JNICALL Java_com_rfandango_haku_1x_NativeCoreActivity_nativeReportFrames(JNIEnv *env, jclass cls,
+                                                                                              jstring path, jint frames)
+{
+    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+    if (p) {
+        hle_draw_report(p, (unsigned)frames);
+        (*env)->ReleaseStringUTFChars(env, path, p);
+    }
 }
 
 /* The rumble the title last sent to that player: left << 16 | right. */
@@ -589,10 +599,6 @@ EXPORT int SDL_main(int argc, char *argv[])
         if (!strncmp(argv[i], "soundbuf=", 9)) {
             setenv("NC_APU_SAMPLES", argv[i] + 9, 0);
         }
-        /* the game's 16:9 patch leaves its full-screen effects 4:3 wide (ff.h) */
-        if (!strncmp(argv[i], "fill43=", 7)) {
-            g_hle_fill43 = atoi(argv[i] + 7) != 0;
-        }
         if (!strncmp(argv[i], "trim=", 5)) {
             nc_present_set_trim(atoi(argv[i] + 5) != 0);
         }
@@ -603,6 +609,9 @@ EXPORT int SDL_main(int argc, char *argv[])
         }
         if (!strncmp(argv[i], "sharpen=", 8)) {
             nc_present_set_sharpen(atoi(argv[i] + 8));
+        }
+        if (!strncmp(argv[i], "steady=", 7)) {      /* (before vkdriver=) */
+            nc_vk_driver_set_steady(atoi(argv[i] + 7));
         }
         /* vkdriver=<driver dir>|<library>|<hook library dir>: the custom
          * Vulkan driver chosen in the settings (Turnip), via adrenotools. */

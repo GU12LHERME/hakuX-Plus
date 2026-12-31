@@ -3037,8 +3037,61 @@ static int probe_begin(VkCommandBuffer cb, const HleCmdDraw *c, uint32_t vfirst,
     return q;
 }
 
+/* hakuX Plus: the menu's report of a defect: every pass, clear and draw of
+ * the next frames, a line each, in a file of the session's logs (the log
+ * itself would lose lines at this rate). Asked for by any thread; the rest is
+ * the back end's. */
+static struct {
+    char path[512];
+    unsigned ask;               /* frames, set last; 0: free for the next one */
+    FILE *f;
+    unsigned left, n;
+} g_report;
+
+void hle_draw_report(const char *path, unsigned frames)
+{
+    if (!frames || strlen(path) >= sizeof(g_report.path) || __atomic_load_n(&g_report.ask, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    strcpy(g_report.path, path);
+    __atomic_store_n(&g_report.ask, frames, __ATOMIC_RELEASE);
+}
+
+void hle_draw_report_line(const char *fmt, ...)
+{
+    if (g_report.f) {
+        va_list ap;
+        va_start(ap, fmt);
+        vfprintf(g_report.f, fmt, ap);
+        va_end(ap);
+    }
+}
+
+static void report_poll(uint64_t swap)
+{
+    const unsigned ask = __atomic_load_n(&g_report.ask, __ATOMIC_ACQUIRE);
+    if (g_report.f && --g_report.left == 0) {
+        fclose(g_report.f);
+        g_report.f = NULL;
+        hle_log("hakuX-hle-pipe", "report: %u draws in %s", g_report.n, g_report.path);
+        __atomic_store_n(&g_report.ask, 0, __ATOMIC_RELEASE);
+        return;
+    }
+    if (ask && !g_report.f) {
+        g_report.f = fopen(g_report.path, "w");
+        g_report.left = ask;
+        g_report.n = 0;
+        if (!g_report.f) {
+            hle_log("hakuX-hle-pipe", "report: can't write %s", g_report.path);
+            __atomic_store_n(&g_report.ask, 0, __ATOMIC_RELEASE);
+        }
+    }
+    hle_draw_report_line("frame %llu\n", (unsigned long long)swap);
+}
+
 void hle_draw_psframe_poll(uint64_t swap)
 {
+    report_poll(swap);
     if (g_psf_frame == -2) {
         const char *e = getenv("HAKUX_HLE_PSFRAME");
         g_psf_frame = e ? atoll(e) : -1;
@@ -3288,6 +3341,10 @@ static void drop(int why, const HleCmdDraw *c, uint32_t rt_id, uint32_t ds_id)
     static const char *const k_why[] = { "no state", "no target", "skipped (debug)",
                                          "vertex layout", "no pipeline",
                                          "pipeline being built" };
+    if (g_report.f) {
+        hle_draw_report_line("  dropped (%s): n %u prim %u vsh %016llx rt %u ds %u\n", k_why[why], c->count, c->prim,
+                             (unsigned long long)c->vsh, rt_id, ds_id);
+    }
     if (g_dr.drops[why]++ == 0) {
         hle_log("hakuX-hle-back", "draw dropped (%s): n=%u prim=%u fvf=0x%x vsh=%016llx "
                 "nbind=%u tex=%u,%u,%u,%u rt=%u ds=%u", k_why[why], c->count, c->prim, c->fvf,
@@ -3958,15 +4015,12 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
      * them instead of clipping the primitive (MechAssault 2's sky, drawn past
      * the far plane, was black): the rasterizer's depth clamp */
     bool zclamp = ds && s->rs[RS_ZENABLE] != 0 && s->zclamp;
-    const bool fill43 = g_hle_fill43 && c->prim >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && !s->rs[RS_ZWRITEENABLE] && s->rs[RS_ALPHABLENDENABLE];
     if (prog) {
-        k.vk.fill43 = fill43;
         k.vk.wbuf = wbuf;
         k.vk.zfree = !ds || s->rs[RS_ZENABLE] == 0;
         k.vk.zclamp = zclamp;
     } else {
         k.vs.wbuf = wbuf;
-        k.vs.fill43 = fill43;
         k.vs.zclamp = zclamp;
     }
     if (s->psh) {
@@ -4277,6 +4331,29 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     }
     if (ds && (g_rec.zw || (stn && g_rec.swmask && (g_rec.sop[0] | g_rec.sop[1] | g_rec.sop[2])))) {
         hle_surf_written(ds);           /* HLE_OP_ZREAD / ZWRITE: which wrote the memory last */
+    }
+    if (g_report.f) {                   /* hakuX Plus: the menu's report of a defect */
+        char tx[160];
+        int o = 0;
+        tx[0] = 0;
+        for (unsigned i = 0; i < HLE_TSS_STAGES; i++) {
+            const HleVkTex *t = c->tex[i] ? tex_find(c->tex[i]) : NULL;
+            const HleVkSurf *f = c->tex[i] && !t ? hle_surf_get(c->tex[i]) : NULL;
+            if (t || f) {
+                o += snprintf(tx + o, sizeof(tx) - (size_t)o, " %s%u:%ux%u/%x", f ? "surf" : "", c->tex[i],
+                              t ? t->w : f->d.w, t ? t->h : f->d.h, t ? t->xfmt : f->d.xfmt);
+            }
+        }
+        hle_draw_report_line("  %u: rt %u ds %u prim %u n %u ib %x vb %x/%u vsh %016llx%s | z %u/%u/%x bias %g %g (%u %g %g)"
+                " stencil %u/%x/%x/%x wbuf %u clamp %u | blend %u %x/%x/%x cw %x atest %u/%x/%x | cull %x scissor %d,%d %ux%u"
+                " | tex%s\n", ++g_report.n, rt_id, ds_id, c->prim, c->count, c->ib_off,
+                c->nbind ? c->bind_off[0] : c->vb_off, c->nbind ? c->bind_stride[0] : c->stride,
+                (unsigned long long)c->vsh, s->psh ? " combiners" : "", zt, s->rs[RS_ZWRITEENABLE], s->rs[RS_ZFUNC],
+                bias ? zofs : 0.0f, bias ? zslope : 0.0f, s->rs[RS_SOLIDOFFSETENABLE], *(const float *)&s->rs[RS_ZOFFSET],
+                *(const float *)&s->rs[RS_ZSLOPESCALE], stn, s->rs[RS_STENCILFUNC], s->rs[RS_STENCILREF],
+                s->rs[RS_STENCILMASK], wbuf, zclamp, s->rs[RS_ALPHABLENDENABLE], s->rs[RS_SRCBLEND], s->rs[RS_DESTBLEND],
+                s->rs[RS_BLENDOP], s->rs[RS_COLORWRITEENABLE], s->rs[RS_ALPHATESTENABLE], s->rs[RS_ALPHAFUNC],
+                s->rs[RS_ALPHAREF], cull, sc.offset.x, sc.offset.y, sc.extent.width, sc.extent.height, tx);
     }
     if (prog && !s->psh && g_psf_frame >= 0 && hle_back_swap_count() == (uint64_t)g_psf_frame) {
         /* debug (debug.hakux.psframe): a program draw's fixed-function stages */

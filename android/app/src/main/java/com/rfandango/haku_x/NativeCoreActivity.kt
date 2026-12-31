@@ -54,6 +54,9 @@ import com.rfandango.haku_x.input.PadRouter
 import com.rfandango.haku_x.overlay.OverlayEditorBar
 import com.rfandango.haku_x.ui.theme.AppTheme
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 import org.libsdl.app.SDLActivity
 
@@ -277,9 +280,6 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     args += "scale=${settings.renderScale}"
     /* The picture's shape: auto (the game's), 4:3, 16:9 or stretch. */
     args += "aspect=${settings.aspectRatio}"
-    if (discUri != null && ModRun.fillEffects(this, gameKey())) {
-      args += "fill43=1"
-    }
     /* Anti-aliasing: FXAA over each frame, and how a picture smaller than
      * the screen is scaled up (a larger one is averaged down). */
     args += "fxaa=${if (settings.fxaa) 1 else 0}"
@@ -340,6 +340,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     GpuDriverHelper.init(this)
     val driverLib = GpuDriverHelper.getInstalledDriverLibrary()
     if (!driverLib.isNullOrEmpty() && GpuDriverHelper.supportsCustomDriverLoading()) {
+      args += "steady=${AppPrefs(this).turnipSteady}"
       args += "vkdriver=${GpuDriverHelper.driverInstallDir}|$driverLib|${GpuDriverHelper.hookLibDir}"
     }
     return args.toTypedArray()
@@ -502,6 +503,40 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
         }
       }.start()
     }
+  }
+
+  /**
+   * The menu's Report a defect: with the game going on, REPORT_PICTURES pictures of it one right after
+   * the other (what flickers differs between them) and what three frames draw, all in the logs.
+   */
+  private fun reportDefect() {
+    val time = SimpleDateFormat("HHmmss", Locale.ROOT).format(Date())
+    val frames = mutableListOf<Bitmap>()
+    fun next() {
+      captureFrame { frame ->
+        if (frame != null) frames += frame
+        if (frame != null && frames.size < REPORT_PICTURES) {
+          next()
+          return@captureFrame
+        }
+        Thread {
+          val saved = runCatching {
+            frames.forEachIndexed { i, f ->
+              Logs.file(this, "defect-$time-${i + 1}.jpg").outputStream().use { f.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            }
+          }.onFailure { Log.w(TAG, "report: ${it.message}") }.isSuccess
+          runOnUiThread {
+            val said = if (saved && frames.isNotEmpty()) R.string.report_saved else R.string.report_failed
+            Toast.makeText(this, said, Toast.LENGTH_LONG).show()
+          }
+        }.start()
+      }
+    }
+    fpsHandler.postDelayed({
+      Log.i(TAG, "report $time: ${gameName()}")
+      nativeReportFrames(Logs.file(this, "defect-$time-draws.txt").path, 3)
+      next()
+    }, REPORT_DELAY_MS)
   }
 
   /** Starts the core again into the savestate at path (SaveStates' Load state). */
@@ -849,6 +884,7 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
       items += getString(R.string.overlay_menu_cheats) to ::showCheats
     }
     items += getString(R.string.overlay_menu_screenshot) to ::takeScreenshot
+    items += getString(R.string.overlay_menu_report) to ::reportDefect
     items += getString(R.string.settings_section_controls) to ::showControlsMenu
     items += getString(if (fpsOn) R.string.overlay_menu_fps_hide else R.string.overlay_menu_fps_show) to ::toggleFps
     items += getString(R.string.overlay_menu_restart) to ::askRestart
@@ -1281,6 +1317,8 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** The FPS and stutter lines' update held back (OverlayPacer): tried again this soon. */
     private const val LINES_RETRY_MS = 50L
     private const val STATE_POLL_MS = 500L
+    private const val REPORT_PICTURES = 8
+    private const val REPORT_DELAY_MS = 400L    /* the menu's window gone, the game going on */
     private const val RUMBLE_INTERVAL_MS = 50L
     /** The relaunch's frame copy: how long it may take before the restart goes on without it. */
     private const val RELAUNCH_COPY_MS = 1000L
@@ -1403,5 +1441,9 @@ class NativeCoreActivity : SDLActivity(), InputManager.InputDeviceListener {
     /** A cheat of the run's manifest (its index there) on or off. */
     @JvmStatic
     external fun nativeSetCheat(index: Int, on: Boolean)
+
+    /** What the game's next frames draw goes to a file, a line each (the menu's Report a defect). */
+    @JvmStatic
+    external fun nativeReportFrames(path: String, frames: Int)
   }
 }

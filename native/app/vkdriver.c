@@ -10,6 +10,8 @@
 #ifdef NC_ADRENOTOOLS
 #include <adrenotools/driver.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
 #endif
 #include <stdbool.h>
 #include <stdio.h>
@@ -19,6 +21,7 @@
 #include <unistd.h>
 
 static int g_kgsl_prio;                 /* nc_vk_driver_kgsl_priority */
+static int g_steady = 1;                /* nc_vk_driver_set_steady */
 
 int nc_vk_driver_kgsl_priority(void)
 {
@@ -70,7 +73,63 @@ static int kgsl_priority(const char *dir)
     int prio = v[0] ? atoi(v) : 7;
     return prio >= 1 && prio <= 15 ? prio : -1;
 }
+
+/* The GPU's chip id as the kernel's KGSL has it (0x43050A01: an Adreno 740;
+ * the top byte is 6 for the 6xx, 7, 0x43 and on for the later ones), 0
+ * without one. The driver isn't loaded yet when this is asked. */
+static uint32_t kgsl_chip(void)
+{
+    struct {
+        unsigned int device_id, chip_id, mmu_enabled;
+        unsigned long gmem_gpubaseaddr;
+        unsigned int gpu_id;
+        size_t gmem_sizebytes;
+    } info = { 0 };                     /* struct kgsl_devinfo */
+    struct {
+        unsigned int type;
+        void *value;
+        size_t sizebytes;
+    } q = { 1, &info, sizeof(info) };   /* struct kgsl_device_getproperty: KGSL_PROP_DEVICE_INFO */
+    const int fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        return 0;
+    }
+    const int r = ioctl(fd, _IOWR(0x09, 0x2, q), &q);
+    close(fd);
+    return r ? 0 : info.chip_id;
+}
+
+/* hakuX Plus: Turnip draws a pass either in tiles (its GMEM mode) or straight
+ * to memory (sysmem), and chooses anew for every pass by what the last ones
+ * like it cost. The two modes' depths differ in their last bits: the passes
+ * over surfaces already drawn (a wall's second texture, a shadow, a 2D screen
+ * drawn again) then lose to the first one here and there, for as long as the
+ * choice differs, and flicker. One mode for all of them: sysmem, which Mesa
+ * itself keeps DXVK's and vkd3d's games to (00-turnip-defaults.conf). From
+ * the Adreno 7xx on; a 6xx's sysmem passes can hang when preempted
+ * (kgsl_priority above). Level 2 also keeps LRZ off, its coarse depth
+ * buffer that rejects hidden blocks early: carried from pass to pass it has
+ * rejected visible ones before (vk/quirks.h HLE_QUIRK_LRZ_CLEAR), at the cost
+ * of shading what it would have skipped. The app's setting has all three. */
+static void turnip_steady(const char *dir)
+{
+    if (!g_steady || getenv("TU_DEBUG") || !driver_is_mesa(dir)) {
+        return;
+    }
+    const uint32_t chip = kgsl_chip();
+    const bool on = chip >> 24 >= 7;
+    if (on) {
+        setenv("TU_DEBUG", g_steady > 1 ? "sysmem,nolrz" : "sysmem", 1);
+    }
+    nc_log("hakuX-app", "GPU chip %08x: Turnip's passes %s", chip,
+           !on ? "as it chooses" : g_steady > 1 ? "all straight to memory, without LRZ" : "all straight to memory");
+}
 #endif
+
+void nc_vk_driver_set_steady(int level)
+{
+    g_steady = level;
+}
 
 void nc_vk_driver_load(const char *spec)
 {
@@ -102,6 +161,7 @@ void nc_vk_driver_load(const char *spec)
         *hooks++ = 0;
         const char *from = sel[0] == '/' ? sel : dir;
         const int prio = kgsl_priority(from);
+        turnip_steady(from);
         adrenotools_set_kgsl_context_priority(prio);
         void *h = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM |
                                              (prio > 0 ? ADRENOTOOLS_DRIVER_KGSL_CONTEXT_PRIORITY : 0),

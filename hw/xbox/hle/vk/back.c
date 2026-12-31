@@ -642,6 +642,9 @@ static bool open_pass(bool lrz_off)
         .colorAttachmentCount = rt ? 1 : 0, .pColorAttachments = rt ? &ca : NULL,
         .pDepthAttachment = ds ? &da : NULL, .pStencilAttachment = stencil ? &sa : NULL };
     pt_pass_begin(cb, w, h, rt ? (int)rt->fmt : -1, ds != NULL, pf);
+    hle_draw_report_line(" pass: rt %u ds %u %ux%u fmt %d/%d clear %x (%g)%s\n", rt ? g_back.rt : 0, ds ? g_back.ds : 0,
+                         w, h, rt ? (int)rt->fmt : 0, ds ? (int)ds->fmt : 0, pf, g_back.pend_z,
+                         in_pass_clear ? " in the pass" : "");
     T.vkCmdBeginRendering(cb, &ri);
     if (in_pass_clear) {
         VkClearAttachment za = { .aspectMask = in_pass_clear,
@@ -1664,6 +1667,8 @@ static void cmd_clear(const HleCmdClear *c)
         }
     }
     if (nr) {
+        hle_draw_report_line("  clear %x: %u rects, the first %d,%d %ux%u (%g)\n", flags, nr, rects[0].rect.offset.x,
+                             rects[0].rect.offset.y, rects[0].rect.extent.width, rects[0].rect.extent.height, c->z);
         T.vkCmdClearAttachments(g_back.fr[g_back.cur].cb, na, at, nr, rects);
         if (ds && (flags & (HLE_CLEAR_ZBUFFER | HLE_CLEAR_STENCIL))) {
             hle_surf_written(ds);

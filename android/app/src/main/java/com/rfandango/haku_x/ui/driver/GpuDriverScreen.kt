@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rfandango.haku_x.GpuDriverHelper.DriverMetadata
 import com.rfandango.haku_x.R
+import com.rfandango.haku_x.data.AppPrefs
 import com.rfandango.haku_x.ui.common.ActionItem
+import com.rfandango.haku_x.ui.common.ChoiceDialog
 import com.rfandango.haku_x.ui.common.ConfirmDialog
 import com.rfandango.haku_x.ui.common.DeleteButton
 import com.rfandango.haku_x.ui.common.Hint
@@ -52,6 +55,10 @@ fun GpuDriverScreen(onBack: () -> Unit, vm: GpuDriverViewModel = viewModel()) {
   val snackbar = remember { SnackbarHostState() }
   var deleting by remember { mutableStateOf<DriverMetadata?>(null) }
   var deletingOrphan by remember { mutableStateOf(false) }
+  val context = LocalContext.current
+  val prefs = remember { AppPrefs(context) }
+  var steady by remember { mutableStateOf(prefs.turnipSteady) }
+  var steadyDialog by remember { mutableStateOf(false) }
   NoticeEffect(snackbar, notice, vm::noticeShown)
   val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) vm.add(uri)
@@ -95,6 +102,15 @@ fun GpuDriverScreen(onBack: () -> Unit, vm: GpuDriverViewModel = viewModel()) {
             onDelete = { deleting = d },
           )
         }
+        if (s.inUse != null || s.orphan != null) {
+          ActionItem(
+            title = stringResource(R.string.gpu_driver_steady),
+            summary = stringResource(steadyLabel(steady)) + "\n" + stringResource(R.string.gpu_driver_steady_desc),
+            icon = null,
+          ) {
+            steadyDialog = true
+          }
+        }
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         ActionItem(
           title = stringResource(R.string.gpu_driver_add),
@@ -108,6 +124,15 @@ fun GpuDriverScreen(onBack: () -> Unit, vm: GpuDriverViewModel = viewModel()) {
     }
   }
 
+  if (steadyDialog) {
+    ChoiceDialog(
+      title = stringResource(R.string.gpu_driver_steady),
+      options = (0..2).map { it to stringResource(steadyLabel(it)) },
+      current = steady,
+      onPick = { steady = it; prefs.turnipSteady = it; steadyDialog = false },
+      onDismiss = { steadyDialog = false },
+    )
+  }
   deleting?.let { d ->
     val name = GpuDriverViewModel.label(d)
     ConfirmDialog(
@@ -129,6 +154,12 @@ fun GpuDriverScreen(onBack: () -> Unit, vm: GpuDriverViewModel = viewModel()) {
       onDismiss = { deletingOrphan = false },
     )
   }
+}
+
+private fun steadyLabel(level: Int) = when (level) {
+  0 -> R.string.gpu_driver_steady_off
+  1 -> R.string.gpu_driver_steady_on
+  else -> R.string.gpu_driver_steady_max
 }
 
 /** A driver's description, then its version, vendor and author, as its package names them; null: none. */

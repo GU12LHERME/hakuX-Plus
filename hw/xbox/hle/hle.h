@@ -52,4 +52,7 @@ void hle_title_start(void);
 void hle_title_stop(void);
 bool hle_title_in_lib(uint32_t va);
 
+/* hakuX Plus: the passes, clears and draws of the next frames in a file (the menu's report of a defect; any thread) */
+void hle_draw_report(const char *path, unsigned frames);
+
 #endif

@@ -49,6 +49,9 @@ void *nc_vk_layers(void *drv_gipa);
  * Vulkan driver (Turnip) loaded through adrenotools and handed to the HLE
  * GPU (the system driver when it fails, or the build has no adrenotools). */
 void nc_vk_driver_load(const char *spec);
+/* Before the load: Turnip draws its passes as it chooses (0), all of them the
+ * same way (1, the default), or that and without its LRZ (2). */
+void nc_vk_driver_set_steady(int level);
 /* The kgsl priority the loaded driver's draw contexts got (1 the highest,
  * 15 the lowest), 0 when none was set (no custom driver, not Turnip, or the
  * system driver after a failed load: the kernel's default, 8). */

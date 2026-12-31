@@ -84,6 +84,12 @@ def session(name):
     menu("Take a screenshot")
     time.sleep(3)
     print(sh("ls -l /sdcard/Pictures/*/ 2>&1"))
+    menu("Report a defect in the picture")
+    time.sleep(8)
+    logs = f"{files}/logs/current"
+    print(sh(f"ls -l {logs}; wc -l {logs}/defect-*-draws.txt; head -12 {logs}/defect-*-draws.txt | cut -c1-420"))
+    if sh(f"ls {logs}/defect-*-8.jpg {logs}/defect-*-draws.txt | grep -c defect").strip() != "2":
+        print("error: the report of a defect isn't in the logs")
     menu("Save and exit")
     time.sleep(8)
     print(sh(f"ls -lR {files}/native/states; cat {files}/play_log.json"))

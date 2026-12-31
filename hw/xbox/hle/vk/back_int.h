@@ -203,6 +203,8 @@ bool hle_back_capture_armed(void);
 bool hle_back_vis_query_open(void);
 uint64_t hle_back_submits(void);
 void hle_draw_psframe_poll(uint64_t swap);
+/* a line of the menu's report of a defect (hle.h hle_draw_report), nothing without one */
+void hle_draw_report_line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void hle_draw_cmd_vsh(const HleCmdVsh *c);
 void hle_draw_tex_prep(const HleCmdDraw *c, uint32_t rt_id, VkCommandBuffer cb);
 

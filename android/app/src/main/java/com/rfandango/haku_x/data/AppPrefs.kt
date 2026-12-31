@@ -63,6 +63,14 @@ class AppPrefs(context: Context) {
     get() = sp.getBoolean(KEY_CPU_HINT, true)
     set(value) = sp.edit { putBoolean(KEY_CPU_HINT, value) }
 
+  /**
+   * How a Turnip driver draws its passes (read at game start): 0 as it chooses for each, 1 all the same
+   * way (no flicker of what lies on what), 2 that and without its early depth rejection.
+   */
+  var turnipSteady: Int
+    get() = sp.getInt(KEY_TURNIP_STEADY, 1).coerceIn(0, 2)
+    set(value) = sp.edit { putInt(KEY_TURNIP_STEADY, value) }
+
   /** Shaders compiled off the render thread, draws needing one skipped meanwhile (read at game start). */
   var asyncShaders: Boolean
     get() = sp.getBoolean(NativeCoreActivity.PREF_ASYNC_SHADERS, true)
@@ -292,6 +300,7 @@ class AppPrefs(context: Context) {
     private const val KEY_SHOW_FPS = "show_fps"
     private const val KEY_CONSOLE_TIMING = "console_timing"
     private const val KEY_CPU_HINT = "cpu_hint"
+    private const val KEY_TURNIP_STEADY = "turnip_steady"
     private const val KEY_SHOW_DEVICE = "show_device"
     private const val KEY_TOUCH_VIBRATE = "touch_vibrate"
     private const val KEY_LIBRARY_SORT = "library_sort"

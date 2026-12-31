@@ -82,6 +82,9 @@ object Logs {
     capture(file, "=== $name ($why), pid ${Process.myPid()}, started ${stamp(System.currentTimeMillis())}\n")
   }
 
+  /** A file of the running session's logs (a picture of a defect), exported with them. */
+  fun file(context: Context, name: String) = File(current(context).apply { mkdirs() }, name)
+
   /**
    * Every session kept and the running one, as hakuX-logs-<now>.zip in the
    * folder tree; its name, or null if it couldn't be written.
