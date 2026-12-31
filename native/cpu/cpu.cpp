@@ -626,6 +626,20 @@ extern "C" NcFrame* nc_cpu_fault_frame(NcCpu* cpu, void* ucontext) {
   return reinterpret_cast<NcFrame*>(Thread->CurrentFrame);
 }
 
+// The guest's registers at a fault in translated code, and nothing else (nc_cpu_fault_frame
+// reads the guest's instruction too, which may not be there).
+extern "C" bool nc_cpu_fault_gprs(NcCpu* cpu, const void* ucontext, uint32_t gprs[8]) {
+  const auto* uc = static_cast<const ucontext_t*>(ucontext);
+  if (!cpu || !cpu->Thread || !cpu->CTX->IsAddressInCodeBuffer(cpu->Thread, uc->uc_mcontext.pc)) {
+    return false;
+  }
+  const auto& Config = cpu->Sig.GetConfig();
+  for (size_t i = 0; i < 8; i++) {
+    gprs[i] = i < Config.SRAGPRCount ? static_cast<uint32_t>(uc->uc_mcontext.regs[Config.SRAGPRMapping[i]]) : 0;
+  }
+  return true;
+}
+
 // Back to the dispatcher's loop top on its own stack, which refills the registers
 // from the frame and runs from its EIP.
 extern "C" void nc_cpu_fault_resume(NcCpu* cpu, void* ucontext) {

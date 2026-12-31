@@ -367,32 +367,32 @@ void nc_mmio_fault_sites(char *buf, size_t len)
  * pointer or its stack went bad before (the pages of zeros there run as
  * instructions for a minute, nothing else said so). Told once, with the
  * registers and the stack, what is there and in which RAM. */
-static void wild_eip(NcCore *c, uint32_t eip, void *ucontext)
+static void wild_eip(NcCore *c, uint32_t eip, const void *ucontext)
 {
     static bool told;
-    NcFrame *f = told ? NULL : nc_cpu_fault_frame(c->cpu, ucontext);
-    if (!f) {
+    uint32_t r[8];
+    if (told || !nc_cpu_fault_gprs(c->cpu, ucontext, r)) {
         return;
     }
     told = true;
-    const uint32_t esp = nc_frame_gpr(f, NC_ESP);
+    const uint32_t esp = r[NC_ESP];
     nc_log("hakuX-native-frontier", "guest runs at %08x, no code there: eax %08x ebx %08x ecx %08x edx %08x esi %08x "
-           "edi %08x ebp %08x esp %08x (RAM %08x)", eip, nc_frame_gpr(f, NC_EAX),
-           nc_frame_gpr(f, NC_EBX), nc_frame_gpr(f, NC_ECX), nc_frame_gpr(f, NC_EDX), nc_frame_gpr(f, NC_ESI),
-           nc_frame_gpr(f, NC_EDI), nc_frame_gpr(f, NC_EBP), esp, nc_vm_phys(&c->vm, esp));
+           "edi %08x ebp %08x esp %08x (RAM %08x)", eip, r[NC_EAX], r[NC_EBX], r[NC_ECX], r[NC_EDX], r[NC_ESI],
+           r[NC_EDI], r[NC_EBP], esp, nc_vm_phys(&c->vm, esp));
     for (int32_t at = -128; at < 512; at += 64) {
         char l[200];
         int n = 0;
         for (uint32_t i = 0; i < 16; i++) {
-            const uint32_t a = esp + (uint32_t)at + 4 * i;
-            if (nc_vm_phys(&c->vm, a) == UINT32_MAX) {
+            const uint32_t pa = nc_vm_phys(&c->vm, (esp & ~3u) + (uint32_t)at + 4 * i);
+            if (pa == UINT32_MAX || pa > c->vm.ram_size - 4) {
                 n += snprintf(l + n, sizeof(l) - (size_t)n, " --------");
             } else {
-                n += snprintf(l + n, sizeof(l) - (size_t)n, " %08x", nc_vm_rd32(&c->vm, a));
+                n += snprintf(l + n, sizeof(l) - (size_t)n, " %08x", *(const uint32_t *)(c->vm.phys + pa));
             }
         }
         nc_log("hakuX-native-frontier", "  esp%+d:%s", at, l);
     }
+    nc_kernel_dump_recent(-1);
 }
 
 bool nc_core_fault(NcCore *c, int sig, siginfo_t *info, void *ucontext)

@@ -182,6 +182,8 @@ bool nc_cpu_sample_pc(NcCpu *cpu, uintptr_t host_pc, uint32_t *eip);
  * makes the guest run from it when the signal handler returns. */
 NcFrame *nc_cpu_fault_frame(NcCpu *cpu, void *ucontext);
 void nc_cpu_fault_resume(NcCpu *cpu, void *ucontext);
+/* The registers (NC_EAX to NC_EDI) at such a fault, only read. */
+bool nc_cpu_fault_gprs(NcCpu *cpu, const void *ucontext, uint32_t gprs[8]);
 /* The faulting access was a write (a data abort's WnR). */
 bool nc_cpu_fault_is_write(const void *ucontext);
 
