@@ -4321,6 +4321,30 @@ static void draw_arrays(void)
     emit(&d);
 }
 
+/* The pixels take the vertices' colours (V0, V1) in the combiners in use.
+ * Flat shading's order of a quad's corners (HLE_PRIM_FLAT) splits it along
+ * the diagonal the console doesn't: only for colours that show. */
+static bool colours_used(void)
+{
+    const unsigned n = MIN(MAX(R(0x1E60) & 0xFF, 1u), 8u);
+    for (unsigned i = 0; i < n; i++) {
+        const uint32_t w[2] = { R(0x0260 + 4 * i), R(0x0AC0 + 4 * i) };     /* alpha, colour: 4 inputs each */
+        for (unsigned k = 0; k < 8; k++) {
+            if ((w[k >> 2] >> 8 * (k & 3) & 0xE) == 4) {
+                return true;
+            }
+        }
+    }
+    const uint32_t f0 = R(0x0288), f1 = R(0x028C);          /* the final combiner's A to D, E F G */
+    for (unsigned k = 0; k < 7; k++) {
+        const uint32_t in = (k < 4 ? f0 >> 8 * k : f1 >> 8 * (k - 3)) & 0xF;
+        if (in == 4 || in == 5 || in == 14) {               /* (V1 + R0) */
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The draw gathered since SET_BEGIN_END. */
 static void draw(void)
 {
@@ -4356,7 +4380,7 @@ static void draw(void)
         const uint32_t front = R(0x038C), back = R(0x0390);
         const uint32_t mode = R(0x0308) && R(0x039C) == 0x404 ? back : front;
         g_pd.prim |= mode == 0x1B01 ? HLE_PRIM_LINES : mode == 0x1B00 ? HLE_PRIM_DOTS :
-                     R(0x037C) == 0x1D00 && (g_pd.prim >= 8 || !(R(0x09FC) & 1)) ? HLE_PRIM_FLAT : 0;
+                     R(0x037C) == 0x1D00 && (g_pd.prim >= 8 || !(R(0x09FC) & 1)) && colours_used() ? HLE_PRIM_FLAT : 0;
     }
     fog_need();
     if (g_pd.nimm) {
