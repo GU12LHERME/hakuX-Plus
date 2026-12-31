@@ -101,7 +101,7 @@ object ModCatalog {
     }
     return ModInfo(
       id = id,
-      name = fields["name"]?.takeIf { it.isNotEmpty() } ?: id,
+      name = (fields["name-" + Locale.getDefault().language] ?: fields["name"])?.takeIf { it.isNotEmpty() } ?: id,
       description = (fields["description-" + Locale.getDefault().language] ?: fields["description"]).orEmpty(),
       author = fields["author"].orEmpty(),
       patches = patches,

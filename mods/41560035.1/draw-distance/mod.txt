@@ -1,0 +1,30 @@
+name: Draw distance 2x
+name-pt: Distância de visão 2x
+description: Buildings, objects, people, cars and shadows are drawn twice as far. Heavier for the device: if the game slows down, turn it off.
+description-pt: Prédios, objetos, pessoas, carros e sombras aparecem até duas vezes mais longe. Pesa mais no aparelho: se o jogo ficar lento, desligue.
+author: hakuX Plus
+
+[default.xbe]
+# What is drawn and how far was learnt from ThirteenAG's WidescreenFixesPack
+# (UltimateSpiderMan.FusionFix, GPLv3): only what the game has loaded is drawn
+# farther; what it loads, and when, stays its own.
+# New constants, in place of names of a debug listing the game never prints:
+# 334 m and its square; the distances by an object's size, x2 and squared x4.
+0x00434C30: 77 72 69 74 69 6E 67 20 -> 00 00 A7 43 00 E2 D9 47
+0x00434C80: 73 74 61 6C 6C 20 66 72 6F 6D 20 75 73 69 6E 67 20 61 30 2E 78 20 74 68 65 20 69 6E 73 74 72 75 63 74 69 6F 6E 20 61 66 74 65 72 20 77 72 69 74 69 6E 67 20 74 6F 20 69 74 20 73 74 61 6C 6C 65 -> 00 00 A0 41 00 00 F0 41 00 00 20 42 00 00 70 42 00 00 A0 42 00 00 C8 42 00 00 F0 42 00 00 0C 43 00 00 20 43 00 00 34 43 00 00 48 43 00 00 96 43 00 00 C8 43 00 00 0C 44 00 00 7A 44 00 50 43 48
+0x00434D00: 73 74 61 6C 6C 20 66 72 6F 6D 20 73 74 61 6C 6C 69 6E 67 20 69 6D 6D 65 64 69 61 74 65 6C 79 20 61 66 74 65 72 20 75 73 69 6E 67 20 61 20 62 79 70 61 73 73 00 00 00 00 62 79 70 61 73 73 20 70 -> 00 00 C8 43 00 00 61 44 00 00 C8 44 00 00 61 45 00 00 C8 45 00 40 1C 46 00 00 61 46 00 20 99 46 00 00 C8 46 00 20 FD 46 00 40 1C 47 00 C8 AF 47 00 40 1C 48 00 20 99 48 00 24 74 49 F9 02 15 51
+# The farthest a mesh, a part of a building and a block of the city are drawn: 167 m -> 334 m.
+0x00111F98: 68 90 48 00 -> 30 4C 43 00
+0x00112435: 68 90 48 00 -> 30 4C 43 00
+0x00113D84: 1C 91 48 00 -> 34 4C 43 00
+# The distances by size (a person 40 m, a car 60-70 m, ..), where they are drawn; what gives an object its size class keeps the game's.
+0x001122A8: D0 07 4C 00 -> 80 4C 43 00
+0x00114185: 10 08 4C 00 -> 00 4D 43 00
+0x001354B0: 10 08 4C 00 -> 00 4D 43 00
+# Shadows: under people and cars 30 -> 70 m (their depth in the view 50 -> 100 m), of small objects 60 -> 100 m.
+0x000E07BB: 38 E6 44 00 -> 0C 8C 48 00
+0x000E0677: 88 89 48 00 -> 44 89 48 00
+0x001151FE: 64 90 48 00 -> B8 89 48 00
+# The memory for a frame's list of things to draw: 1536 -> 2048 KB (the game doesn't check its end;
+# the most seen in play, 1800 pieces, takes about 400).
+0x004C1480: 00 06 00 00 -> 00 08 00 00

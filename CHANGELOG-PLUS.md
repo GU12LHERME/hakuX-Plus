@@ -9,6 +9,14 @@
   - Cada aviso também chegava duas vezes; agora chega uma, como no console
   - Num teste que começa e apaga sons sem parar, eram 797 avisos errados em 15 segundos; agora, nenhum
 
+### Ultimate Spider-Man
+Dois patches novos, desligados por padrão, em **Mods e cheats** (conferidos no código do jogo; ainda não testados no jogo rodando):
+- **Distância de visão 2x**: prédios, objetos, pessoas e carros aparecem até duas vezes mais longe (os prédios detalhados, de 167 para 334 metros). A sombra embaixo de pessoas e carros vai de 30 para 70 metros, e a de objetos pequenos, de 60 para 100
+  - O jogo continua carregando os mesmos quarteirões de sempre: o que ele não carregou segue na versão simples de longe
+  - O caminho veio do [FusionFix](https://github.com/ThirteenAG/WidescreenFixesPack), de ThirteenAG, para a versão de PC
+- **Mais pessoas e carros, mais longe**: até 18 pessoas nas ruas (eram 10) e 45 carros (eram 30), surgindo e sumindo mais longe
+- Os dois pesam mais no aparelho. Se o jogo ficar lento, desligue
+
 ## 1.3.0-plus.8
 
 ### Imagem
