@@ -1,5 +1,20 @@
 # hakuX Plus
 
+## 1.3.0-plus.6
+
+### Ultimate Spider-Man
+- **Sombras e texturas piscando com o widescreen**: a causa mais provável era uma regra que a plus.4 criou para o clarão do raio. Ela esticava qualquer canto de figura transparente que caísse em certos pontos da tela, e isso pegava sombras e segundas camadas de textura. A regra saiu. Numa simulação dela, com o chão em pedaços de 1 metro, algum canto mudava de lugar 13 vezes por segundo
+- **Clarão do raio quadrado**: corrigido no código do jogo. O clarão é uma placa em frente à câmera (`fx_cam_flash000`), feita para a tela 4:3; agora ela tem a largura da tela 16:9. O nome da placa veio do [FusionFix](https://github.com/ThirteenAG/WidescreenFixesPack), de ThirteenAG, para a versão de PC
+- **Partes da cidade que podiam sumir nas laterais** com o widescreen: o jogo agora procura o que está à vista num raio 5% maior
+- **60 fps de verdade**: o jogo esperava 17 ms por quadro, e por isso ficava em 57 a 59. A espera foi tirada, e o emulador marca o tempo pela tela
+
+### Imagem
+- **Filtro anisotrópico 8x** já ligado quando a resolução é 2x ou mais, para quem nunca mexeu nessa opção: ruas e paredes vistas de lado ficam nítidas. Muda em *Configurações*
+- **Evitar piscadas (Turnip)**, opção nova na tela do driver da GPU, desligada: para um jogo em que sombras ou texturas ainda pisquem num Adreno 7xx ou mais novo
+
+### Para relatar um defeito
+- **Registrar defeito na imagem**, no menu do jogo: guarda oito imagens seguidas e a lista do que o jogo desenha em três quadros. Vai junto em *Configurações → Exportar logs*
+
 ## 1.3.0-plus.5
 
 Sem funções novas: só o que já existia, melhor. Os números são dos testes automáticos, comparados com a plus.4 na mesma máquina.
