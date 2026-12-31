@@ -14,6 +14,7 @@ def load(p):
 
 
 took, runs = collections.defaultdict(lambda: collections.defaultdict(list)), collections.Counter()
+stops = collections.Counter()
 end, k = time.time() + 60 * minutes, 0
 while time.time() < end:
     name, apk = apks[k % len(apks)]
@@ -33,7 +34,11 @@ while time.time() < end:
         took[t][name].append(100.0 if a.shape != b.shape else round(100 * float((np.abs(a - b).max(axis=2) > 24).mean()), 2))
     runs[name] += 1
     print(f"{time.strftime('%T')} {name}: {n} pictures", "" if n else r.stdout[-1500:] + r.stderr[-1500:], flush=True)
-print("RUNS", dict(runs))
+    if "stopped at" in r.stdout:
+        stops[name] += 1
+        if sum(stops.values()) <= 4:
+            print(r.stdout[r.stdout.index("stopped at"):][:60000], flush=True)
+print("RUNS", dict(runs), "STOPPED", dict(stops))
 for t, by in sorted(took.items()):
     best = min(min(v) for v in by.values())
     odd = {name: [x for x in v if x > best + 0.8] for name, v in by.items()}
