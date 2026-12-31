@@ -215,6 +215,14 @@ static void test_reflect(void)
     HT_CHECK(strstr(buf, "dot3 = dot(vTex3.xyz, dmap(1u, t0));") != NULL);
     HT_CHECK(strstr(buf, "e = vec3(vTex1.w, vTex2.w, vTex3.w)") != NULL);
     HT_CHECK(strstr(buf, "t3 = sampc(3u,") != NULL);
+    HT_CHECK(strstr(buf, "vec4 halves(") == NULL);      /* a helper it doesn't call: left out */
+
+    rs[HLE_PS_TEXMODES] = 0x94621;                      /* DOT_RFLCT_SPEC_CONST: SET_EYE_VECTOR */
+    hle_psh_key(rs, &k);
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
+    dump("psh_reflect_const");
+    HT_EQ_U32(un, 0);
+    HT_CHECK(strstr(buf, "e = uintBitsToFloat(pc.bump.xyz)") != NULL);
 }
 
 /* NGB's shadow receivers: t0 a D24 shadow buffer (PROJECT3D, SHADOWFUNC

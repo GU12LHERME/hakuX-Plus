@@ -3451,6 +3451,14 @@ static uint32_t first_vertex(uint32_t n, const uint32_t *stride, VkDeviceSize *o
     return (uint32_t)q;
 }
 
+/* a rectangle of the viewport command (x1, y1, x2, y2: a target's pixels, tw x th) as a scissor */
+static VkRect2D clip_rect(const int32_t r[4], uint32_t tw, uint32_t th, uint32_t scale)
+{
+    const int32_t x1 = MAX(r[0], 0), y1 = MAX(r[1], 0), x2 = MIN(r[2], (int32_t)tw), y2 = MIN(r[3], (int32_t)th);
+    return (VkRect2D){ { x1 * (int32_t)scale, y1 * (int32_t)scale },
+                       { x2 > x1 ? (uint32_t)(x2 - x1) * scale : 0, y2 > y1 ? (uint32_t)(y2 - y1) * scale : 0 } };
+}
+
 void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, uint32_t ds_id,
                        const HleCmdViewport *vpc)
 {
@@ -3753,6 +3761,9 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                 mt[1] = half2(t[TSS_BUMPENVMAT00 + 3], t[TSS_BUMPENVMAT00 + 2]);
                 pc.bumpl[st - 1] = half2(t[TSS_BUMPENVLSCALE], t[TSS_BUMPENVLSCALE + 1]);
             }
+        }
+        if (((k.pk.tex_modes >> 15) & 0x1F) == HLE_PST_DOT_RFLCT_SPEC_CONST) {
+            memcpy(pc.bump, &s->tss[0][TSS_BUMPENVMAT00], 12);  /* SET_EYE_VECTOR (kelvin.c) */
         }
         psframe_log(c, s, &k.pk, rt_id, pc.psc);
         static unsigned s_logged, s_cube;
@@ -4123,11 +4134,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                                      { vpc->w * rs, vpc->h * rs } };
     if (vpc->clip) {
         /* SetScissors' rectangle replaces the viewport as the clip */
-        int32_t x1 = MAX(vpc->cx1, 0), y1 = MAX(vpc->cy1, 0);
-        int32_t x2 = MIN(vpc->cx2, (int32_t)tw), y2 = MIN(vpc->cy2, (int32_t)th);
-        sc = (VkRect2D){ { x1 * (int32_t)rs, y1 * (int32_t)rs },
-                         { x2 > x1 ? (uint32_t)(x2 - x1) * rs : 0,
-                           y2 > y1 ? (uint32_t)(y2 - y1) * rs : 0 } };
+        sc = clip_rect(&vpc->cx1, tw, th, rs);
     }
     if (g_hle_gpucut == 1 || g_hle_gpucut == 4) {
         sc = (VkRect2D){ { 0, 0 }, { 1, 1 } };  /* debug: next to no fragments */
@@ -4454,7 +4461,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             /* debug: the state alone */
         } else if (g_hle_gpucut == 4) {
             T.vkCmdDraw(cb, MIN(c->count, 3u), 1, vfirst, 0);  /* debug: a draw's own cost */
-        } else if (q < 0 && (c->prim == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP ||
+        } else if (q < 0 && !vpc->nmore && (c->prim == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP ||
                       c->prim == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ||
                       c->prim == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP) &&
             hle_batch_draw(cb, (VkPrimitiveTopology)c->prim, vfirst, c->count)) {
@@ -4464,6 +4471,17 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         }
         if (q >= 0) {
             T.vkCmdEndQuery(cb, g_probe.pool, (uint32_t)q);
+        }
+    }
+    for (uint32_t i = 0; vpc->clip && i < vpc->nmore; i++) {
+        /* the window clip's other rectangles: the same draw in each */
+        const VkRect2D more = clip_rect(vpc->more[i], tw, th, rs);
+        T.vkCmdSetScissor(cb, 0, 1, &more);
+        g_rec.sc = more;
+        if (c->ib_off != UINT32_MAX) {
+            T.vkCmdDrawIndexed(cb, c->count, 1, c->ib_off / 2, (int32_t)vfirst, 0);
+        } else {
+            T.vkCmdDraw(cb, c->count, 1, vfirst, 0);
         }
     }
     g_rec.valid = true;

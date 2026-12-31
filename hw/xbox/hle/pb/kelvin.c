@@ -52,6 +52,9 @@ static struct {
 
 static bool state_method(uint32_t m)
 {
+    if (m >= 0x181C && m <= 0x1824) {                   /* SET_EYE_VECTOR (amid the draws) */
+        return true;
+    }
     return !(m >= 0x0B00 && m < 0x0C00) &&              /* program, constants */
            !(m >= 0x1500 && m < 0x1720) &&              /* immediate vertex data */
            !(m >= 0x17C8 && m <= 0x17D0) &&             /* reports */
@@ -175,6 +178,11 @@ static void tss(uint32_t *t, unsigned s)
         if (W(b + 0x28 + 4 * i)) {
             t[TSS_BUMPENVMAT00 + i] = R(b + 0x28 + 4 * i);
         }
+    }
+    /* stage 0 has no bump matrix: SET_EYE_VECTOR takes its place (the
+     * reflection off a constant eye, DOT_RFLCT_SPEC_CONST) */
+    for (unsigned i = 0; !s && i < 3; i++) {
+        t[TSS_BUMPENVMAT00 + i] = R(0x181C + 4 * i);
     }
 }
 

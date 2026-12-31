@@ -145,6 +145,7 @@ typedef struct HleCmdSetRt {
     uint32_t rt, ds;            /* object ids, 0 = none */
 } HleCmdSetRt;
 
+#define HLE_VP_MORE 15
 typedef struct HleCmdViewport {
     uint32_t x, y, w, h;        /* render-target pixels */
     float minz, maxz;
@@ -155,6 +156,11 @@ typedef struct HleCmdViewport {
      * instead of the viewport (the NV2A surface clip); clip 0 = the viewport */
     uint32_t clip;
     int32_t cx1, cy1, cx2, cy2;
+    /* hakuX Plus: a window clip no one rectangle makes (rectangles apart, or
+     * drawing outside them): the draw is recorded once in the rectangle above
+     * and once in each of these, none of which overlap */
+    uint32_t nmore;
+    int32_t more[HLE_VP_MORE][4];           /* x1, y1, x2, y2 */
 } HleCmdViewport;
 
 typedef struct HleRect {

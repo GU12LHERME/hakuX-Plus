@@ -612,14 +612,13 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             put(&b, "  vec4 t%u = sampc(%uu, vec3(dot1, dot2, dot3));\n", s, s);
             break;
         case HLE_PST_DOT_RFLCT_SPEC:                /* stage 3: N reflected about E */
-        case HLE_PST_DOT_RFLCT_SPEC_CONST:          /* (E = the eye vector: q coordinates) */
-            put(&b, "  vec4 t%u;\n  { vec3 n = vec3(dot1, dot2, dot3), "
-                    "e = vec3(vTex1.w, vTex2.w, vTex3.w);\n"
+        case HLE_PST_DOT_RFLCT_SPEC_CONST:
+            /* E = the eye vector: the q coordinates, or (CONST) the title's own
+             * SET_EYE_VECTOR, in stage 1's and 2's place in pc.bump (they are dots) */
+            put(&b, "  vec4 t%u;\n  { vec3 n = vec3(dot1, dot2, dot3), e = %s;\n"
                     "    t%u = sampc(%uu, 2.0 * n * dot(n, e) / max(dot(n, n), 1e-8) - e); }\n",
-                s, s, s);
-            if (m == HLE_PST_DOT_RFLCT_SPEC_CONST) {
-                unsup |= 1u << m;
-            }
+                s, m == HLE_PST_DOT_RFLCT_SPEC_CONST ? "uintBitsToFloat(pc.bump.xyz)"
+                                                     : "vec3(vTex1.w, vTex2.w, vTex3.w)", s, s);
             break;
         default:                        /* volume, BRDF, DOT_ZW, dependent AR/GB */
             unsup |= 1u << m;

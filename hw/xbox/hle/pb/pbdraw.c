@@ -332,6 +332,7 @@ static struct {
     uint32_t st_gen;                    /* hle_kelvin_state_gen of st */
     uint32_t vp_key[2];
     uint32_t wc_key[17];                /* the window clip the viewport was sent with */
+    bool wc_written;                    /* a title set it: its rectangles count */
     uint64_t draws, ff, skipped;
     PbTex *tex;                         /* TEX_SLOTS */
     unsigned ntex;
@@ -1149,31 +1150,115 @@ static void zwrite_from_colour(uint32_t ds)
 
 /* The window clip (Dead or Alive 3's SetScissors: its character select
  * draws the fighter clipped to the portrait's frame): 8 rectangles, corners
- * in logical pixels, both included; inclusive (draw inside them) or
- * exclusive (outside). Unused ones: D3D sets the first over the whole
- * surface (w x h) when it clips nothing, and leaves the rest at 0, one pixel
- * at the origin. The used ones' box, [x1, y1, x2, y2), clips an inclusive
- * set (their union when they're apart); an exclusive one isn't done (a
- * scissor can't). False: no clip. */
-static bool window_clip(uint32_t w, uint32_t h, int32_t r[4])
+ * in logical pixels, both included; inclusive (draw inside any of them) or
+ * exclusive (outside all). Unused ones: D3D sets the first over the whole
+ * surface when it clips nothing, and leaves the rest at 0, one pixel at the
+ * origin (left out here beside others). What's drawn of [v[0], v[1], v[2],
+ * v[3]) comes as rectangles that don't overlap, r: how many; -1: all of it.
+ * More than there is room for: an inclusive set's box, an exclusive set
+ * clips nothing. */
+static int window_clip(const int32_t v[4], int32_t (*r)[4], int room)
 {
-    int32_t b[4] = { INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN };
+    int32_t a[8][4], ys[18];
+    int n = 0, ny = 0;
+    const bool exclusive = R(NV097_SET_WINDOW_CLIP_TYPE) & 1;
+    if (!g_pd.wc_written) {
+        return -1;
+    }
     for (unsigned i = 0; i < 8; i++) {
         const uint32_t x = R(NV097_SET_WINDOW_CLIP_HORIZONTAL + 4 * i), y = R(NV097_SET_WINDOW_CLIP_VERTICAL + 4 * i);
-        const int32_t x1 = x & 0xFFF, x2 = ((x >> 16) & 0xFFF) + 1, y1 = y & 0xFFF, y2 = ((y >> 16) & 0xFFF) + 1;
-        if ((!x && !y) || (x1 == 0 && y1 == 0 && x2 >= (int32_t)w && y2 >= (int32_t)h)) {
+        const int32_t c[4] = { MAX((int32_t)(x & 0xFFF), v[0]), MAX((int32_t)(y & 0xFFF), v[1]),
+                               MIN((int32_t)((x >> 16) & 0xFFF) + 1, v[2]), MIN((int32_t)((y >> 16) & 0xFFF) + 1, v[3]) };
+        if ((!x && !y) || c[0] >= c[2] || c[1] >= c[3]) {
             continue;
         }
-        b[0] = MIN(b[0], x1);
-        b[1] = MIN(b[1], y1);
-        b[2] = MAX(b[2], x2);
-        b[3] = MAX(b[3], y2);
+        if (!memcmp(c, v, sizeof(c))) {
+            return exclusive ? 0 : -1;
+        }
+        memcpy(a[n++], c, sizeof(c));
     }
-    if (b[0] == INT32_MAX || (R(NV097_SET_WINDOW_CLIP_TYPE) & 1)) {
-        return false;
+    if (!n) {
+        return exclusive ? -1 : 0;
     }
-    memcpy(r, b, sizeof(b));
-    return true;
+    if (n == 1 && !exclusive) {
+        memcpy(r[0], a[0], sizeof(a[0]));
+        return 1;
+    }
+    /* bands between the rectangles' tops and bottoms, each one's runs in x;
+     * a band with the runs of the one above it grows that one's rectangles */
+    ys[ny++] = v[1];
+    ys[ny++] = v[3];
+    for (int i = 0; i < n; i++) {
+        ys[ny++] = a[i][1];
+        ys[ny++] = a[i][3];
+    }
+    for (int i = 1; i < ny; i++) {
+        for (int k = i; k && ys[k] < ys[k - 1]; k--) {
+            const int32_t t = ys[k];
+            ys[k] = ys[k - 1];
+            ys[k - 1] = t;
+        }
+    }
+    int out = 0, above = 0;             /* the band above's rectangles: r[above .. out) */
+    for (int i = 0; i + 1 < ny; i++) {
+        const int32_t y1 = ys[i], y2 = ys[i + 1];
+        if (y1 == y2) {
+            continue;
+        }
+        int32_t run[10][2];
+        int nr = 0;
+        for (int32_t x = v[0]; x < v[2];) {
+            /* from x: covered by a rectangle to where, or free to where */
+            int32_t in = x, next = v[2];
+            for (int k = 0; k < n; k++) {
+                if (a[k][1] <= y1 && a[k][3] >= y2 && a[k][2] > x) {
+                    if (a[k][0] <= x) {
+                        in = MAX(in, a[k][2]);
+                    } else {
+                        next = MIN(next, a[k][0]);
+                    }
+                }
+            }
+            const int32_t e = in > x ? in : next;
+            if ((in > x) != exclusive) {
+                if (nr && run[nr - 1][1] == x) {
+                    run[nr - 1][1] = e;
+                } else if (nr < 10) {
+                    run[nr][0] = x;
+                    run[nr++][1] = e;
+                }
+            }
+            x = e;
+        }
+        bool same = nr == out - above;
+        for (int k = 0; same && k < nr; k++) {
+            same = r[above + k][0] == run[k][0] && r[above + k][2] == run[k][1] && r[above + k][3] == y1;
+        }
+        if (same) {
+            for (int k = 0; k < nr; k++) {
+                r[above + k][3] = y2;
+            }
+            continue;
+        }
+        if (out + nr > room) {
+            if (exclusive) {
+                return -1;
+            }
+            memcpy(r[0], a[0], sizeof(a[0]));
+            for (int k = 1; k < n; k++) {
+                r[0][0] = MIN(r[0][0], a[k][0]);
+                r[0][1] = MIN(r[0][1], a[k][1]);
+                r[0][2] = MAX(r[0][2], a[k][2]);
+                r[0][3] = MAX(r[0][3], a[k][3]);
+            }
+            return 1;
+        }
+        above = out;
+        for (int k = 0; k < nr; k++) {
+            memcpy(r[out++], ((int32_t[4]){ run[k][0], y1, run[k][1], y2 }), sizeof(r[0]));
+        }
+    }
+    return out;
 }
 
 /* A video mode set since the display last followed one: the display is its
@@ -1337,20 +1422,25 @@ static void sync_rt(void)
         g_pd.vp_key[1] = R(NV097_SET_SURFACE_CLIP_VERTICAL);
         memcpy(g_pd.wc_key, wc, sizeof(wc));
         HleCmdViewport *v = begin(HLE_OP_VIEWPORT, sizeof(*v));
+        memset(v, 0, sizeof(*v));
         v->x = swz ? 0 : cx * sx;           /* target (physical) pixels */
         v->y = swz ? 0 : cy * sy;
         v->w = swz ? w : cw * sx;
         v->h = swz ? h : ch * sy;
         v->minz = 0.0f;
         v->maxz = 1.0f;
-        int32_t r[4];
-        if (window_clip(swz ? w : cx + cw, swz ? h : cy + ch, r)) {
-            v->clip = 1;
-            v->cx1 = MAX(r[0] * (int32_t)g_pd.aa_x, (int32_t)v->x);
-            v->cy1 = MAX(r[1] * (int32_t)g_pd.aa_y, (int32_t)v->y);
-            v->cx2 = MIN(r[2] * (int32_t)g_pd.aa_x, (int32_t)(v->x + v->w));
-            v->cy2 = MIN(r[3] * (int32_t)g_pd.aa_y, (int32_t)(v->y + v->h));
+        int32_t r[1 + HLE_VP_MORE][4];
+        const int32_t all[4] = { swz ? 0 : cx, swz ? 0 : cy, swz ? w : cx + cw, swz ? h : cy + ch };
+        const int n = window_clip(all, r, 1 + HLE_VP_MORE);
+        v->clip = n >= 0;                   /* 0: nothing drawn (an empty rectangle) */
+        for (int i = 0; i < n; i++) {
+            const int32_t c[4] = { MAX(r[i][0] * (int32_t)g_pd.aa_x, (int32_t)v->x),
+                                   MAX(r[i][1] * (int32_t)g_pd.aa_y, (int32_t)v->y),
+                                   MIN(r[i][2] * (int32_t)g_pd.aa_x, (int32_t)(v->x + v->w)),
+                                   MIN(r[i][3] * (int32_t)g_pd.aa_y, (int32_t)(v->y + v->h)) };
+            memcpy(i ? v->more[i - 1] : &v->cx1, c, sizeof(c));
         }
+        v->nmore = n > 1 ? n - 1 : 0;
         hle_fe_commit();
     }
 }
@@ -1513,6 +1603,20 @@ static void clear(uint32_t flags)
     const int32_t ax = (int32_t)MAX(g_pd.aa_x, 1u), ay = (int32_t)MAX(g_pd.aa_y, 1u);
     HleRect r = { (int32_t)(hr & 0xFFFF) * ax, (int32_t)(vr & 0xFFFF) * ay,
                   (int32_t)((hr >> 16) + 1) * ax, (int32_t)((vr >> 16) + 1) * ay };
+    if (!((R(NV097_SET_SURFACE_FORMAT) >> 8 & 0xF) == 2)) {
+        /* hakuX Plus: the surface clip bounds a clear too (a linear surface's:
+         * the hardware's pictures of nxdk_pgraph_tests). Cleared past it, what
+         * the CPU wrote around a pass's part of its target went black. */
+        const uint32_t ch = R(NV097_SET_SURFACE_CLIP_HORIZONTAL), cv = R(NV097_SET_SURFACE_CLIP_VERTICAL);
+        const int32_t x = (int32_t)(ch & 0xFFFF) * ax, y = (int32_t)(cv & 0xFFFF) * ay;
+        r.x1 = MAX(r.x1, x);
+        r.y1 = MAX(r.y1, y);
+        r.x2 = MIN(r.x2, x + (int32_t)(ch >> 16) * ax);
+        r.y2 = MIN(r.y2, y + (int32_t)(cv >> 16) * ay);
+        if (r.x1 >= r.x2 || r.y1 >= r.y2) {
+            return;
+        }
+    }
     const bool full = (flags & 0xF0) == 0xF0 && R(0x0358) == 0x01010101u && r.x1 <= 0 && r.y1 <= 0 &&
                       (uint32_t)r.x2 >= g_pd.rt_w && (uint32_t)r.y2 >= g_pd.rt_h;
     rt_first_land(full);
@@ -4683,6 +4787,7 @@ void hle_pbd_method(uint32_t m, uint32_t v)
     }
     if (m - NV097_SET_WINDOW_CLIP_HORIZONTAL < 0x40) {
         g_pd.rt_dirty = true;               /* the window clip's rectangles */
+        g_pd.wc_written = true;
     }
     switch (m) {
     case NV097_SET_SURFACE_CLIP_HORIZONTAL:
@@ -5698,6 +5803,7 @@ bool hle_pbd_state_set(const HlePbdState *s, const float *imm, const uint32_t *i
         return false;
     }
     memcpy(g_pd.r, s->r, sizeof(g_pd.r));
+    g_pd.wc_written = R(NV097_SET_WINDOW_CLIP_HORIZONTAL) || R(NV097_SET_WINDOW_CLIP_VERTICAL);
     memcpy(g_pd.pmem, s->pmem, sizeof(g_pd.pmem));
     g_pd.pgen++;
     g_pd.pload = s->pload;
