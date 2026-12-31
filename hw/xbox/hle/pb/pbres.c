@@ -827,9 +827,22 @@ void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t
 
 /* ---- render targets ---------------------------------------------------------------- */
 
+/* The last upload's rows as they were copied (NULL: read in place, or in parts) */
+static struct {
+    const uint8_t *at;
+    uint32_t pa, len;
+} g_upcopy;
+
+bool hle_res_upload_same(uint32_t pa, uint32_t len)
+{
+    const uint8_t *src = g_upcopy.at && g_upcopy.pa == pa && g_upcopy.len == len ? hle_pa_ptr(pa, len) : NULL;
+    return src && !memcmp(g_upcopy.at, src, len);
+}
+
 void hle_res_upload(uint32_t id, uint32_t pa, uint32_t pitch, uint32_t n,
                     const HleRect *rects, const int32_t (*pts)[2])
 {
+    g_upcopy.at = NULL;
     uint32_t lo = UINT32_MAX, hi = 0, i = 0;
     while (i < n) {
         const uint32_t i0 = i, i1 = MIN(n, i0 + HLE_CMD_MAX_RECTS);
@@ -854,6 +867,9 @@ void hle_res_upload(uint32_t id, uint32_t pa, uint32_t pitch, uint32_t n,
             }
             memcpy(dst, src, chi - clo);
             arena = off + 1;
+            g_upcopy.at = n <= HLE_CMD_MAX_RECTS ? dst : NULL;
+            g_upcopy.pa = clo;
+            g_upcopy.len = chi - clo;
         }
         HleCmdUpload *c = hle_fe_begin(HLE_OP_UPLOAD, sizeof(*c));
         c->dst = id;

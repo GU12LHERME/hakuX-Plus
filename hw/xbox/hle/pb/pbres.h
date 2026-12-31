@@ -46,6 +46,9 @@ void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t
  * image: rects of source pixels, each to its pts[i] (HLE_OP_UPLOAD). */
 void hle_res_upload(uint32_t id, uint32_t pa, uint32_t pitch, uint32_t n,
                     const HleRect *rects, const int32_t (*pts)[2]);
+/* Just after an upload of all of [pa, pa + len) that copied it: whether the
+ * memory still holds the bytes copied */
+bool hle_res_upload_same(uint32_t pa, uint32_t len);
 /* A direct readback (HLE_RB_DIRECT) when the GPU can't write guest RAM (not
  * imported: the native core's): hle_res_rb_fb reserves len bytes of arena
  * for the back end's copy (0: none needed, or no room: the readback is

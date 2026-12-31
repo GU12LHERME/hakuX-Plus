@@ -5621,6 +5621,17 @@ static void coh_first_write(PbObj *o, bool full)
     coh_noted(o, len);
     if (o->d.pitch) {
         rt_upload(o, o->id, false);
+        uint32_t w0, wl;
+        if (hle_mem_wseq_blocks(o->d.pa, len) != o->snap.bsum &&
+            hle_mem_wseq_sum(o->d.pa, len, &w0, &wl) != o->snap.sum) {
+            /* written meanwhile: the same bytes again (before or after they
+             * were copied) are the image's too */
+            const CohSnap was = o->snap;
+            coh_noted(o, len);
+            if (!hle_res_upload_same(o->d.pa, len)) {
+                o->snap = was;
+            }
+        }
     } else {
         coh_upload_swz(o, len);
     }

@@ -10,7 +10,7 @@ Sem funções novas: só o que já existia, melhor. Os números são dos testes 
 - **Mistura completa do som**: cerca de 23% mais leve, com o mesmo volume
 
 ### Quadros atrasados e travadas
-- **Quadros que demoravam o dobro**: um aviso da GPU podia ser perdido, e o jogo só andava no quadro seguinte. Nos dois programas de teste, 86 em 16.609 quadros antes, nenhum em 16.706 agora
+- **Quadros que demoravam o dobro**: um aviso da GPU podia ser perdido, e o jogo só andava no quadro seguinte. Nos dois programas de teste, 96 em 16.611 quadros antes, 1 em 16.704 agora
 - **Travada rara**: a GPU parava de ler comandos antes de avisar que a fila estava vazia, e o programa esperava para sempre. No teste, 3 em 2.973 aberturas antes, nenhuma em 4.631 depois
 
 ### Imagem
@@ -24,7 +24,7 @@ Das cerca de 3.700 cenas de teste, 2.579 saem iguais às do Xbox de verdade (era
 - Texturas com paleta trocada, com sinal e comprimidas; pontos grandes
 
 ### Resolução alta
-Em 3x, @@3X@@ cenas iguais às do console (eram 2.453).
+Em 3x, 2.627 cenas iguais às do console (eram 2.453).
 
 - Em 2x e 3x, uma imagem copiada de volta para a memória era perdida quando o jogo usava mais de oito tamanhos diferentes
 
