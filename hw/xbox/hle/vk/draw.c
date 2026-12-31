@@ -1514,7 +1514,7 @@ void hle_draw_tex_prep(const HleCmdDraw *c, uint32_t rt_id, VkCommandBuffer cb)
  * on the back buffer); refused as a texture it sampled white, and every
  * vision mode washed out white. A copy per (format, size), reused.
  */
-#define SNAP_MAX 4
+#define SNAP_MAX 12                     /* (four: a fifth size read what was drawn as white) */
 static struct {
     VkFormat fmt;
     uint32_t w, h, swz;                 /* swz: hle_surf_sample_views' swizzle (1 B8, 2 X8, 3 G8B8) */

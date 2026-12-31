@@ -564,7 +564,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             }
             if (m == HLE_PST_BUMPENVMAP_LUM) {
                 put(&b, "    vec2 l = unpackHalf2x16(pc.bumpl[%u]);\n"
-                        "    t%u.rgb *= clamp(l.x * %s.r + l.y, 0.0, 1.0);\n", s - 1, s, raw_in(k, in, raw));
+                        "    t%u.rgb = clamp(t%u.rgb * max(l.x * %s.r + l.y, 0.0), -1.0, 1.0);\n", s - 1, s, s, raw_in(k, in, raw));
             }
             put(&b, "  }\n");
             break;

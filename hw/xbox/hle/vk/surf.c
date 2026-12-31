@@ -449,8 +449,35 @@ void hle_surf_destroy_after(uint32_t id, uint64_t value)
     }
 }
 
+/* Guest-size scratch images that readbacks of scaled surfaces are blitted
+ * down into, and the CPU's texels go through on their way into a surface:
+ * one per format and size. The one used longest ago gives its place to a new
+ * size (hakuX Plus: there were eight for good, and from the ninth size on
+ * every readback at 2x and 3x, and every upload, was dropped: a cube map
+ * read back with its levels was enough). */
+#define HLE_MAX_DOWN 32
+static struct {
+    VkImage img;
+    VkDeviceMemory mem;
+    VkFormat fmt;
+    uint32_t w, h;
+    uint64_t used;
+} g_down[HLE_MAX_DOWN];
+static uint64_t g_down_clock;
+/* ... those replaced, destroyed as g_vretire's views */
+static struct {
+    VkImage img;
+    VkDeviceMemory mem;
+    uint64_t after;
+} g_dretire[HLE_MAX_DOWN];
+
 void hle_surf_stamp_parked(uint64_t value)
 {
+    for (unsigned i = 0; i < HLE_MAX_DOWN; i++) {
+        if (g_dretire[i].img && g_dretire[i].after == HLE_SURF_PARKED) {
+            g_dretire[i].after = value;
+        }
+    }
     for (unsigned i = 0; i < HLE_MAX_VK_SURF; i++) {
         if (g_surf[i].alive && g_surf[i].destroy_after == HLE_SURF_PARKED) {
             g_surf[i].destroy_after = value;
@@ -465,6 +492,13 @@ void hle_surf_stamp_parked(uint64_t value)
 
 void hle_surf_reap(uint64_t completed)
 {
+    for (unsigned i = 0; i < HLE_MAX_DOWN; i++) {
+        if (g_dretire[i].img && g_dretire[i].after != HLE_SURF_PARKED && g_dretire[i].after <= completed) {
+            T.vkDestroyImage(g_hvk.dev, g_dretire[i].img, NULL);
+            T.vkFreeMemory(g_hvk.dev, g_dretire[i].mem, NULL);
+            g_dretire[i].img = VK_NULL_HANDLE;
+        }
+    }
     for (unsigned i = 0; i < HLE_MAX_VK_SURF; i++) {
         HleVkSurf *s = &g_surf[i];
         if (s->alive && s->destroy_after && s->destroy_after != HLE_SURF_PARKED &&
@@ -481,26 +515,29 @@ void hle_surf_reap(uint64_t completed)
     }
 }
 
-/* Guest-size scratch images that readbacks of scaled surfaces are blitted
- * down into: one per format and size, kept until the surfaces go. */
-#define HLE_MAX_DOWN 8
-static struct {
-    VkImage img;
-    VkDeviceMemory mem;
-    VkFormat fmt;
-    uint32_t w, h;
-} g_down[HLE_MAX_DOWN];
-
 static VkImage down_image(VkFormat fmt, uint32_t w, uint32_t h)
 {
-    unsigned i = 0;
+    unsigned i = 0, last = 0;
     for (; i < HLE_MAX_DOWN && g_down[i].img; i++) {
         if (g_down[i].fmt == fmt && g_down[i].w == w && g_down[i].h == h) {
+            g_down[i].used = ++g_down_clock;
             return g_down[i].img;
         }
+        last = g_down[i].used < g_down[last].used ? i : last;
     }
     if (i == HLE_MAX_DOWN) {
-        return VK_NULL_HANDLE;
+        unsigned r = 0;
+        while (r < HLE_MAX_DOWN && g_dretire[r].img) {
+            r++;
+        }
+        if (r == HLE_MAX_DOWN) {
+            return VK_NULL_HANDLE;              /* 32 new sizes in the frames on their way */
+        }
+        i = last;
+        g_dretire[r].img = g_down[i].img;
+        g_dretire[r].mem = g_down[i].mem;
+        g_dretire[r].after = HLE_SURF_PARKED;
+        g_down[i].img = VK_NULL_HANDLE;
     }
     VkImageCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
@@ -529,6 +566,7 @@ static VkImage down_image(VkFormat fmt, uint32_t w, uint32_t h)
     g_down[i].fmt = fmt;
     g_down[i].w = w;
     g_down[i].h = h;
+    g_down[i].used = ++g_down_clock;
     return img;
 }
 
@@ -585,6 +623,13 @@ void hle_surf_destroy_all(void)
         }
     }
     memset(g_down, 0, sizeof(g_down));
+    for (unsigned i = 0; i < HLE_MAX_DOWN; i++) {
+        if (g_dretire[i].img) {
+            T.vkDestroyImage(g_hvk.dev, g_dretire[i].img, NULL);
+            T.vkFreeMemory(g_hvk.dev, g_dretire[i].mem, NULL);
+        }
+    }
+    memset(g_dretire, 0, sizeof(g_dretire));
     for (unsigned i = 0; i < HLE_MAX_VK_SURF; i++) {
         if (g_surf[i].alive) {
             destroy_now(&g_surf[i]);
