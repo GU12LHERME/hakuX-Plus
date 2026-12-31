@@ -245,6 +245,10 @@ def starts(iso, times=20):
         if "first kernel call" not in sh("logcat -d") or not sh(f"pidof {PKG}:native").strip():
             bad += 1
             print(f"start {i} ended:", sh("logcat -d -b all -v time | grep -E 'exited due to|Fatal signal|FATAL' | tail -3").strip())
+            if "surfaceflinger" in sh("logcat -d -b all | grep 'Fatal signal'"):    # the test's Android, not the app
+                print(sh("logcat -d -b crash | grep -E '>>>|Abort message|#[0-9][0-9] ' | head -24 | cut -c1-200"))
+                print(sh("logcat -d -b all -v time | grep -iE 'surfaceflinger|swiftshader|gralloc|hwc' | head -40 | cut -c1-220"))
+                raise SystemExit("error: the test phone's surfaceflinger ended")
     print(f"starts: {times - bad} of {times} ran")
 
 
