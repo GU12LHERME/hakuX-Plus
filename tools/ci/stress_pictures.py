@@ -51,8 +51,8 @@ while time.time() < end:
     for look in os.environ.get("LOOK", "").split():
         t, mark = look.split("=")
         v = took[t + ".png"][name][-1:] or [100.0]
-        kind = (t, "off" if v[0] > 1 else "right")
-        if shown[kind] >= (3 if v[0] > 1 else 1):
+        kind = (t, "off" if v[0] > 0.4 else "right")
+        if shown[kind] >= (3 if v[0] > 0.4 else 1):
             continue
         shown[kind] += 1
         ls = subprocess.run([*ADB, "shell", "logcat -d | grep -E 'hakuX-hle-pb' | grep -vE 'per s|kicks'"], capture_output=True, text=True).stdout.splitlines()
