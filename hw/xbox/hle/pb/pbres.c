@@ -694,6 +694,9 @@ uint32_t hle_draw_prim_topology(uint32_t pt)
     if (pt & (HLE_PRIM_LINES | HLE_PRIM_DOTS)) {
         return pt & HLE_PRIM_LINES ? VT_LINES : VT_POINTS;
     }
+    if (pt & HLE_PRIM_FLAT) {
+        return VT_TRIS;
+    }
     switch (pt) {
     case PT_POINTLIST:     return VT_POINTS;
     case PT_LINELIST:      return VT_LINES;
@@ -745,6 +748,14 @@ uint32_t hle_draw_prim_count(uint32_t pt, uint32_t n)
     if (pt & HLE_PRIM_DOTS) {
         return n;
     }
+    if (pt & HLE_PRIM_FLAT) {
+        switch (pt & 0x1F) {
+        case PT_TRIANGLELIST: return n / 3 * 3;
+        case PT_QUADLIST: return n / 4 * 6;
+        case PT_QUADSTRIP: return n > 3 ? (n / 2 - 1) * 6 : 0;
+        default: return n > 2 ? (n - 2) * 3 : 0;
+        }
+    }
     if (pt == PT_QUADLIST) {
         return n / 4 * 6;
     }
@@ -770,6 +781,27 @@ void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t
         for (uint32_t p = 0, c; (c = prim_corners(pt, n, p, v)); p++) {
             for (uint32_t i = 0; i < c; i++) {
                 *out++ = IN(v[i]); *out++ = IN(v[(i + 1) % c]);
+            }
+        }
+        return;
+    }
+    if (pt & HLE_PRIM_FLAT) {
+        uint32_t v[4];
+        pt &= 0x1F;
+        if (pt == PT_POLYGON) {
+            for (uint32_t i = 1; i + 1 < n; i++) {
+                *out++ = IN(0); *out++ = IN(i); *out++ = IN(i + 1);
+            }
+            return;
+        }
+        for (uint32_t p = 0, c; (c = prim_corners(pt, n, p, v)); p++) {
+            if (c == 3) {               /* (a strip's odd ones wind the other way) */
+                const bool odd = pt == PT_TRIANGLESTRIP && (p & 1);
+                *out++ = IN(v[2]); *out++ = IN(v[odd]); *out++ = IN(v[!odd]);
+            } else {
+                const unsigned l = pt == PT_QUADSTRIP ? 2 : 3;      /* the last, going round */
+                *out++ = IN(v[l]); *out++ = IN(v[(l + 1) & 3]); *out++ = IN(v[(l + 2) & 3]);
+                *out++ = IN(v[l]); *out++ = IN(v[(l + 2) & 3]); *out++ = IN(v[(l + 3) & 3]);
             }
         }
         return;

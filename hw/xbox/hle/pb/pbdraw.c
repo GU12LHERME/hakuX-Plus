@@ -4281,7 +4281,7 @@ static void draw_arrays(void)
      * snowy town as ~17k short strips a frame, which as indexed draws went to
      * the GPU one by one at ~1.7 us each, and the frame took the GPU 30 ms
      * at 2x (26 fps; 30 at 3x in D3D mode, whose strips were joined). */
-    const bool wire = pt & (HLE_PRIM_LINES | HLE_PRIM_DOTS);
+    const bool wire = pt & (HLE_PRIM_LINES | HLE_PRIM_DOTS | HLE_PRIM_FLAT);     /* (not as it is) */
     if (hi - lo + 1 == n && pt != NV2A_PRIM_QUADS && pt != NV2A_PRIM_LINE_LOOP && !wire) {
         bool seq = true;
         for (uint32_t i = 0; i < n && seq; i++) {
@@ -4355,7 +4355,8 @@ static void draw(void)
     if (g_pd.prim >= 5 && g_pd.prim <= 10) {
         const uint32_t front = R(0x038C), back = R(0x0390);
         const uint32_t mode = R(0x0308) && R(0x039C) == 0x404 ? back : front;
-        g_pd.prim |= mode == 0x1B01 ? HLE_PRIM_LINES : mode == 0x1B00 ? HLE_PRIM_DOTS : 0;
+        g_pd.prim |= mode == 0x1B01 ? HLE_PRIM_LINES : mode == 0x1B00 ? HLE_PRIM_DOTS :
+                     R(0x037C) == 0x1D00 && (g_pd.prim >= 8 || !(R(0x09FC) & 1)) ? HLE_PRIM_FLAT : 0;
     }
     fog_need();
     if (g_pd.nimm) {

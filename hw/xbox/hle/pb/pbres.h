@@ -33,6 +33,10 @@ uint32_t hle_draw_overlay_upload(const uint32_t h5[5], uint32_t *w, uint32_t *h)
  * LINE and POINT: D3DRS_FILLMODE): or'ed to the primitive type (hakuX Plus) */
 #define HLE_PRIM_LINES 0x20u
 #define HLE_PRIM_DOTS  0x40u
+/* ... or as separate triangles, each one's first vertex the one whose colour
+ * flat shading takes: a quad's (and a quad strip's) last, a polygon's first;
+ * of the triangle types, the last (SET_FLAT_SHADE_OP LAST) */
+#define HLE_PRIM_FLAT  0x80u
 uint32_t hle_draw_prim_topology(uint32_t pt);
 uint32_t hle_draw_prim_count(uint32_t pt, uint32_t n);
 void hle_draw_prim_indices(uint32_t pt, const uint16_t *in, uint32_t n, uint32_t base,
