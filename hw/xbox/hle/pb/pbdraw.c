@@ -3820,28 +3820,32 @@ static const HleVshZRows *zproj_rows(uint64_t h, const void *slots, uint32_t n)
 }
 
 /* The draw's projection for its vertex shader (vsh the program's hash); the
- * last number: a scene in perspective (ff.h HLE_TEXEL_EDGE_SOLID_GLSL) */
+ * last number: a scene in perspective (ff.h HLE_TEXEL_EDGE_SOLID_GLSL). One
+ * drawn without the depth test is taken for a picture: a quad over the whole
+ * target through the scene's projection, whose edges are to be whole texels */
 static const float *zproj(bool ff, uint64_t vsh)
 {
     static float out[4];
     static uint64_t kvsh, kgen, kframe;
-    static bool kdepth;
+    static bool kdepth, kztest;
+    const bool ztest = R(0x030C) != 0;
     /* a 24-bit depth buffer that doesn't hold W */
     const bool depth = hle_back_zproj() && ((R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF) == 2 &&
-                       !(R(NV097_SET_CONTROL0) & 0x11000u) && R(0x030C);
+                       !(R(NV097_SET_CONTROL0) & 0x11000u) && ztest;
     if (!g_zp_ok) {
         hle_zproj_init(&g_zp);
         g_zp_ok = true;
         kvsh = 0;
     }
     const uint64_t gen = ff ? g_pd.ffgen : g_pd.cgen;
-    if (kvsh == vsh && kgen == gen && kframe == g_zp.frame + 1 && kdepth == depth) {
+    if (kvsh == vsh && kgen == gen && kframe == g_zp.frame + 1 && kdepth == depth && kztest == ztest) {
         return out;
     }
     kvsh = vsh;
     kgen = gen;
     kframe = g_zp.frame + 1;
     kdepth = depth;
+    kztest = ztest;
     const HleVshZRows *rows = NULL;
     const float (*k)[4] = (const float (*)[4])g_pd.consts;
     float c[HLE_FFHW_C_VPOFF + 1][4];
@@ -3867,7 +3871,7 @@ static const float *zproj(bool ff, uint64_t vsh)
         out[0] = out[1] = 0.0f;
         out[2] = -1.0f;
     }
-    out[3] = rows && hle_zproj_solid(rows, k) ? 1.0f : 0.0f;
+    out[3] = ztest && rows && hle_zproj_solid(rows, k) ? 1.0f : 0.0f;
     if (!depth) {
         return out;
     }
