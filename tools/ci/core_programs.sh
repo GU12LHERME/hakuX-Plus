@@ -13,8 +13,9 @@ ls samples
 cp -r "$here/xbox_bench" samples/bench
 python3 "$here/xbox_scene.py" samples/mesh samples/scene
 for k in full short; do python3 "$here/xbox_edges.py" samples/triangle "samples/edges-$k" "$k"; done
+python3 "$here/xbox_walls.py" samples/triangle samples/walls
 export NXDK_DIR=$PWD PATH="$PWD/bin:$PATH"
-for s in bench scene edges-full edges-short hello triangle mesh sdl_image gamma-fade xaudio winapi_filefind; do
+for s in bench scene walls edges-full edges-short hello triangle mesh sdl_image gamma-fade xaudio winapi_filefind; do
   [ -d "samples/$s" ] || continue
   echo "::group::$s"
   if make -C "samples/$s" -j"$(nproc)" > "$work/$s.log" 2>&1; then
