@@ -4812,6 +4812,9 @@ void hle_pbd_method(uint32_t m, uint32_t v)
     if (g_pd.in_draw && g_pd.ndm < 12) {     /* debug: what an empty draw held */
         g_pd.dm[g_pd.ndm++] = m << 16 | (v & 0xFFFF);
     }
+    if (m == 0x043C && g_pd.in_draw) {
+        return;                             /* SET_POINT_SIZE: not inside a primitive (as xemu) */
+    }
     if (g_pd.r[m >> 2] != v && (g_ff_regs[m >> 8] >> ((m >> 2) & 63) & 1)) {
         g_pd.ffgen++;                       /* (D3D sends matrices again unchanged) */
     }

@@ -229,7 +229,7 @@ static bool name(Ctx *c, Ref r, char *s, size_t cap)
         if (i == z->narl) {
             z->arl[z->narl++] = c->a0_slot[n->a0];
         }
-        snprintf(s, cap, "c[clamp(za%u + %u, 0, 191)].%c", i, n->reg, k_sw[n->comp]);
+        snprintf(s, cap, "cr(za%u + %u).%c", i, n->reg, k_sw[n->comp]);
         return true;
     default:
         if (n->part) {

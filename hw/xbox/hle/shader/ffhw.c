@@ -229,14 +229,14 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
     HleFfhwKey k;
     memcpy(&k, tokens, sizeof(k));
     char body[24576];
-    const bool zd = vk->zrev && !vk->wbuf && !vk->zfree;
+    const bool rows = !vk->wbuf && !vk->zfree, zd = rows && vk->zrev;
     Buf b = { body, sizeof(body), 0, false };
     put(&b, "#define XF(v, b) vec4(dot((v), c[(b)]), dot((v), c[(b) + 1]), "
             "dot((v), c[(b) + 2]), dot((v), c[(b) + 3]))\n"
             "%s"
             "  {\n"
             "    vec4 pos = v0, n4 = vec4(v2.xyz, 0.0), tPos;\n"
-            "    vec3 tN;\n", zd ? "  precise float zD, zM;\n" : "");
+            "    vec3 tN;\n", zd ? "  precise float zD, zM;\n" : rows ? "  float zM;\n" : "");
     skinning(&b, &k);
     if (k.normalize) {
         put(&b, "    tN = normalize(tN);\n");
@@ -307,7 +307,9 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
         put(&b, "    zD = ((%s.x * zd(zk, c[%u].x, c[%u].x) + %s.y * zd(zk, c[%u].y, c[%u].y)) +\n"
                 "          %s.z * zd(zk, c[%u].z, c[%u].z)) + %s.w * zd(zk, c[%u].w, c[%u].w);\n",
             p, w, z, p, w, z, p, w, z, p, w, z);
-        put(&b, "    zM = dot(abs(%s), abs(c[%u]));\n", p, w);
+    }
+    if (rows) {
+        put(&b, "    zM = dot(abs(%s), abs(c[%u]));\n", k.skin ? "tPos" : "pos", HLE_FFHW_C_COMPOSITE + 3);
     }
     put(&b, "  }\n"
             "#undef XF\n");

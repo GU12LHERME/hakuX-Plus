@@ -54,8 +54,8 @@ static void test_program(void)
     HT_CHECK(strstr(buf, "oFog.x = i.x;") != NULL);     /* the mask's first component */
     HT_CHECK(strstr(buf, "== 0x7F800000u ? 1.0e36 : clamp(oFog.x, -1.0e20, 1.0e20);") != NULL);
     HT_CHECK(strstr(buf, "A0 = int(floor(m.x + 1.0 / 1024.0));") != NULL);
-    HT_CHECK(strstr(buf, "c[clamp(A0 + 121, 0, 191)].zwww") != NULL);
-    HT_CHECK(strstr(buf, "-c[clamp(A0 + 121, 0, 191)].xyyy") != NULL);
+    HT_CHECK(strstr(buf, "cr(A0 + 121).zwww") != NULL);
+    HT_CHECK(strstr(buf, "-cr(A0 + 121).xyyy") != NULL);
     HT_CHECK(strstr(buf, "oD1.xyzw = ") != NULL);
     HT_CHECK(strstr(buf, "(mulz(oPos.xyzw, R1.xxxx) + c[59].xyzw)") != NULL);
     HT_CHECK(strstr(buf, "gl_Position") != NULL);
@@ -134,6 +134,25 @@ static void op(uint32_t *t, unsigned mac, unsigned ilu, unsigned cst, unsigned v
     t[3] = (c & 3u) << 30 | (c >> 8) << 28 | 7u << 20 | r << 16 | out << 12 | 1u << 11;
 }
 
+/* What the chip does with zeros, NaNs and -0 (vsh.c k_lib): the operations go through the helpers */
+static void test_chip_ops(void)
+{
+    uint32_t t[2][4];
+    HleVshKey k = { .in_mask = 1 };
+    op(t[0], 3, 0, 97, 0, 0x200, XYZW, 0, 0, 0x300, XYZW, 15, 0);               /* ADD oPos, v0, c[97] */
+    t[0][3] |= 1;
+    HT_CHECK(hle_vsh_glsl(&t[0][0], 1, &k, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "(v0.xyzw + c[97].xyzw)") != NULL && strstr(buf, "addz") == NULL);
+    HT_CHECK(strstr(buf, "ordz") == NULL && strstr(buf, "vec4 cr(") == NULL);
+    op(t[1], 11, 0, 97, 0, 0x200, XYZW, 0x300, XYZW, 0, 0, 15, 0);              /* SLT */
+    t[0][3] &= ~1u;
+    t[1][3] |= 1;
+    HT_CHECK(hle_vsh_glsl(&t[0][0], 2, &k, buf, sizeof(buf)) > 0);
+    dump("vsh_chip_ops");
+    HT_CHECK(strstr(buf, "addz(v0.xyzw, c[97].xyzw)") != NULL && strstr(buf, "slt4(v0.xyzw, c[97].xyzw)") != NULL);
+    HT_CHECK(strstr(buf, "ivec4 ordz(") != NULL && strstr(buf, "vec4 dp4z(") == NULL);
+}
+
 /* The depth from the far plane (vsh_z.h): m4x4 oPos, v0, c[96] and D3D's
  * viewport after it, as the XDK assembles them */
 static void test_zrev(void)
@@ -169,6 +188,7 @@ static void test_zrev(void)
     k.zrev = 0;
     HT_CHECK(hle_vsh_glsl(&t[0][0], 6, &k, buf, sizeof(buf)) > 0);
     HT_CHECK(strstr(buf, "zD") == NULL && strstr(buf, "zd(") == NULL && strstr(buf, "16777215.0 -") == NULL);
+    HT_CHECK(strstr(buf, "zc = w - (w * proj.x + proj.y);") != NULL);
     /* a w that isn't the one z was divided by: the depth the program left */
     t[5][3] &= ~1u;
     op(t[6], 1, 0, 60, 0, C, XYZW, 0, 0, 0, 0, 1, 0);                           /* MOV oPos.w, c[60].w */
@@ -188,6 +208,7 @@ int main(void)
     HT_RUN(test_stops_at_final);
     HT_RUN(test_unwritten_fog);
     HT_RUN(test_overflow);
+    HT_RUN(test_chip_ops);
     HT_RUN(test_zrev);
     HT_DONE();
 }

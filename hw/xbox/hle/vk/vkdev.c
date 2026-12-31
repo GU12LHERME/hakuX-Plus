@@ -186,7 +186,7 @@ static void caps_override(HleCaps *c)
             i++;
         }
         if (!strcmp(t, "+zrev")) {      /* on where D24S8 isn't: to test it */
-            c->zrev = c->zproj = true;
+            c->zrev = true;
             hle_log("hakuX-hle-back", "caps: zrev on (debug)");
             continue;
         }
@@ -509,7 +509,8 @@ int hle_vk_init(void)
                    ((dp.optimalTilingFeatures & lin) == lin || (fp.optimalTilingFeatures & lin) != lin);
         /* in 24-bit steps alone: a float's near 0 are far finer than the
          * NV2A's, and what ties there would not here */
-        c->zrev = c->zproj = c->d24s8;
+        c->zrev = c->d24s8;
+        c->zproj = true;
     }
     c->bda = v13 ? q12.bufferDeviceAddress : e_bda && q_bda.bufferDeviceAddress;
     c->ahb = e_ahb;

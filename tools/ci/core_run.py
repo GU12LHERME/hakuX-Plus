@@ -370,7 +370,8 @@ def walls(name, iso):
     sh(f"mkdir -p {files}; cp /data/local/tmp/d.iso {files}/{name}.iso; chown $(stat -c %u:%g /data/data/{PKG}) {files} {files}/{name}.iso; restorecon -R {files}")
     for scale in (1, 3):
         prefs(render_scale=scale)
-        for caps in ("-zrev", "+zrev,-zproj", "+zrev") if name.startswith("meshes") else ("-zrev", "+zrev"):
+        # before plus.7, plus.7, a GPU without 24-bit depth, now
+        for caps in ("-zrev,-zproj", "+zrev,-zproj", "-zrev", "+zrev") if name.startswith("meshes") else ("-zrev,-zproj", "+zrev"):
             sh(f"am force-stop {PKG}; setprop debug.hakux.caps '{caps}'; logcat -c")
             sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
             time.sleep(12)
