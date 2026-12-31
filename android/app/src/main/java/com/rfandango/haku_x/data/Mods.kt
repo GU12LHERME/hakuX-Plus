@@ -243,6 +243,9 @@ class ModChoices(context: Context, private val game: String) {
 object ModRun {
   private const val TAG = "hakuX-mods"
 
+  /** A file of a mod that goes over a part of the disc's: "<the disc's name>@0x<offset>". */
+  private val PIECE = Regex("(.+)@(0x[0-9A-Fa-f]+)")
+
   /** The picture's shape the game's mods that are on need (the last one's that says), or null. */
   fun aspect(context: Context, gameKey: String): String? {
     if (!ModCatalog.has(context, gameKey)) return null
@@ -257,11 +260,19 @@ object ModRun {
     val choices = ModChoices(context, gameKey)
     val lines = mutableListOf<String>()
     val on = game.mods.filter { choices.mod(it.id) }
+    val pieces = mutableListOf<String>()
     for (mod in on) {
       for ((disc, file) in ModCatalog.extract(context, gameKey, mod.id)) {
-        lines += "file\t${disc.replace('/', '\\')}\t${file.absolutePath}"
+        val path = disc.replace('/', '\\')
+        val piece = PIECE.matchEntire(path)
+        if (piece != null) {
+          pieces += "piece\t${piece.groupValues[1]}\t${piece.groupValues[2]}\t${file.absolutePath}"
+        } else {
+          lines += "file\t$path\t${file.absolutePath}"
+        }
       }
     }
+    lines += pieces
     for (mod in game.mods) {
       // a mod that is off too: a savestate saved with it on gets the disc's bytes back
       val kind = if (mod in on) "patch" else "patchoff"

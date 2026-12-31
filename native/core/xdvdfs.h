@@ -60,6 +60,9 @@ bool nc_disc_read_file(const NcDisc *d, const NcDiscFile *f, uint64_t off, void 
 bool nc_disc_overlay_file(NcDisc *d, const char *path, const char *host);
 void nc_disc_overlay_seal(NcDisc *d);
 bool nc_disc_overlay_patch(NcDisc *d, const char *path, uint64_t off, const uint8_t *bytes, uint32_t len);
+/* A host file over a part of a file, from off on (after the seal): seen by the
+ * title's file I/O too. One that goes past the file's end makes it longer. */
+bool nc_disc_overlay_piece(NcDisc *d, const char *path, uint64_t off, const char *host);
 /* The disc's own file and bytes, past the overlay and its patches (what
  * identifies the game for savestates, the bytes a patch replaced). */
 bool nc_disc_find_orig(const NcDisc *d, const char *path, NcDiscFile *out);

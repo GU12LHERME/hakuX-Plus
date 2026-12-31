@@ -555,7 +555,15 @@ void nc_mods_install(NcDisc *disc)
             nc_disc_overlay_seal(disc);
             sealed = true;
         }
-        if (!strcmp(kind, "patch") || !strcmp(kind, "patchoff")) {
+        if (!strcmp(kind, "piece")) {
+            const char *path = field(&s);
+            const unsigned long long off = strtoull(field(&s), NULL, 0);
+            if (nc_disc_overlay_piece(disc, path, off, s)) {
+                files++;
+            } else {
+                nc_log("hakuX-native-mods", "piece of %s at %llx from %s: can't be used", path, off, s);
+            }
+        } else if (!strcmp(kind, "patch") || !strcmp(kind, "patchoff")) {
             const char *xbe = field(&s), *mod = field(&s);
             patch(disc, xbe, mod, s, kind[5] != 'o');
         } else if (!strcmp(kind, "cheat")) {

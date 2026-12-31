@@ -3,6 +3,8 @@
  * the manifest the app writes for the run (NativeCoreActivity, "mods=<file>"):
  *
  *   file  <TAB> <disc path> <TAB> <host file>      a disc file replaced or added
+ *   piece <TAB> <disc path> <TAB> <offset> <TAB> <host file>   a part of a disc
+ *                        file replaced (after the files)
  *   patch <TAB> <XBE on the disc> <TAB> <mod> <TAB> <line of its mod.txt section>
  *   patchoff <TAB> ...    the same of a mod that is off: after a savestate
  *                        made with it on, its bytes go back to the disc's

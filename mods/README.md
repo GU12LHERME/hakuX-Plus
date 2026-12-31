@@ -60,6 +60,9 @@ author: someone
 - `files/` mirrors the disc: `files/media/title.xpr` replaces `media\title.xpr`;
   a path the disc doesn't have is added (folders too). The game sees the
   file's new size, also in directory listings.
+- `files/packs/big.pak@0x12345000` replaces only a part of `packs\big.pak`: the
+  file's bytes from that offset on (hexadecimal). A part that goes past the
+  end makes the file longer.
 - Mods apply when the game starts (a change in the menu takes the next
   start). Enabled mods apply in folder-name order; when two replace the same
   file or patch the same bytes, the later one wins.

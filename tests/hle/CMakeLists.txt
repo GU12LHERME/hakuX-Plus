@@ -101,6 +101,12 @@ if(UNIX)
   endif()
 endif()
 hle_test(test_cheats)
+
+# A mod's part of a disc's file
+add_executable(test_disc_piece test_disc_piece.c ${REPO_ROOT}/native/core/xdvdfs.c)
+target_include_directories(test_disc_piece PRIVATE ${REPO_ROOT})
+target_compile_definitions(test_disc_piece PRIVATE _GNU_SOURCE)
+add_test(NAME test_disc_piece COMMAND test_disc_piece)
 hle_test(test_vkcompat)
 # vk/compat_map.h: the Khronos headers alone (SDL3's copy)
 target_include_directories(test_vkcompat PRIVATE ${NC_DEPS}/SDL3/src/video/khronos)

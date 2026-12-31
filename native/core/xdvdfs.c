@@ -160,10 +160,21 @@ typedef struct OvPatch {
     uint8_t *bytes;
 } OvPatch;
 
+/* A host file over a part of a file, open from when it is added. */
+typedef struct OvPiece {
+    uint32_t sector;            /* the file it is in (its NcDiscFile) */
+    uint32_t len;
+    uint64_t off;
+    uint32_t under;             /* the file's own size */
+    int fd;
+} OvPiece;
+
 struct NcDiscOverlay {
     OvEntry *e;
     unsigned n, cap;
     bool sealed;
+    OvPiece *c;
+    unsigned nc;
     OvPatch *p;
     unsigned np, pcap;
 };
@@ -305,7 +316,7 @@ static const OvEntry *ov_find(const NcDiscOverlay *o, const char *norm)
     return NULL;
 }
 
-bool nc_disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
+static bool ov_disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
 {
     if (d->ov) {
         char p[256];
@@ -319,6 +330,42 @@ bool nc_disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
         }
     }
     return disc_find(d, path, out);
+}
+
+bool nc_disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
+{
+    if (!ov_disc_find(d, path, out)) {
+        return false;
+    }
+    for (unsigned i = 0; d->ov && i < d->ov->nc; i++) {
+        const OvPiece *c = &d->ov->c[i];
+        if (c->sector == out->sector && !(out->attr & 0x10) && c->off + c->len > out->size) {
+            out->size = (uint32_t)(c->off + c->len);        /* a piece past its end: the file is longer */
+        }
+    }
+    return true;
+}
+
+bool nc_disc_overlay_piece(NcDisc *d, const char *path, uint64_t off, const char *host)
+{
+    NcDiscOverlay *o = ov_of(d);
+    NcDiscFile f;
+    struct stat st;
+    if (!o || !ov_disc_find(d, path, &f) || (f.attr & 0x10)) {
+        return false;
+    }
+    const int fd = open(host, O_RDONLY | O_CLOEXEC);
+    OvPiece *c = NULL;
+    if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || off > 0xFFFFFFFFull ||
+        off + (uint64_t)st.st_size > 0xFFFFFFFFull || !(c = realloc(o->c, (o->nc + 1) * sizeof(*c)))) {
+        if (fd >= 0) {
+            close(fd);
+        }
+        return false;
+    }
+    o->c = c;
+    o->c[o->nc++] = (OvPiece){.sector = f.sector, .len = (uint32_t)st.st_size, .off = off, .under = f.size, .fd = fd};
+    return true;
 }
 
 bool nc_disc_overlay_patch(NcDisc *d, const char *path, uint64_t off, const uint8_t *bytes, uint32_t len)
@@ -405,14 +452,47 @@ bool nc_disc_read_orig(const NcDisc *d, const NcDiscFile *f, uint64_t off, void 
            pread_all(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
 }
 
+static bool read_under(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)
+{
+    return f->sector >= NC_DISC_OVERLAY
+               ? ov_read(d, f, off, buf, len)
+               : pread_all(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
+}
+
 bool nc_disc_read_file(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)
 {
     if (off + len > f->size) {
         return false;
     }
-    return f->sector >= NC_DISC_OVERLAY
-               ? ov_read(d, f, off, buf, len)
-               : pread_all(d->fd, buf, len, d->part_off + (uint64_t)f->sector * NC_XDVDFS_SECTOR + off);
+    const NcDiscOverlay *o = d->ov;
+    uint64_t under = f->size;
+    bool any = false;
+    for (unsigned i = 0; o && i < o->nc; i++) {
+        if (o->c[i].sector == f->sector) {
+            under = o->c[i].under;
+            any = true;
+        }
+    }
+    if (!any) {
+        return read_under(d, f, off, buf, len);
+    }
+    const size_t n = off >= under ? 0 : off + len > under ? (size_t)(under - off) : len;
+    if (n && !read_under(d, f, off, buf, n)) {
+        return false;
+    }
+    memset((uint8_t *)buf + n, 0, len - n);
+    for (unsigned i = 0; i < o->nc; i++) {
+        const OvPiece *c = &o->c[i];
+        if (c->sector != f->sector || c->off >= off + len || c->off + c->len <= off) {
+            continue;
+        }
+        const uint64_t lo = c->off > off ? c->off : off;
+        const uint64_t hi = c->off + c->len < off + len ? c->off + c->len : off + len;
+        if (!pread_all(c->fd, (uint8_t *)buf + (lo - off), (size_t)(hi - lo), lo - c->off)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool nc_disc_read(const NcDisc *d, const NcDiscFile *f, uint64_t off, void *buf, size_t len)
