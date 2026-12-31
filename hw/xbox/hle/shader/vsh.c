@@ -388,6 +388,9 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd)
         if (k->zrev) {
             /* the buffer holds the distance to the far plane (draw.c zrev) */
             put(&b, HLE_ZNORM_GLSL("(16777215.0 - oPos.z)", "zN"));
+            /* in front of the near plane by less than a step: clipped all the
+             * same, though the subtraction rounds it onto the plane */
+            put(&b, "  if (oPos.z < 0.0) zN = max(zN, uintBitsToFloat(0x3F800001u));\n");
         } else {
             put(&b, HLE_ZNORM_GLSL("oPos.z", "zN"));
         }
