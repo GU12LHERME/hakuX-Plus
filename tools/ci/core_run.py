@@ -397,6 +397,37 @@ def walls(name, iso):
         raise SystemExit(f"error: {name}: the one behind shows")
 
 
+def many(name, iso, pictures=130):
+    """The walls, many pictures of each: where the red shows."""
+    from PIL import Image
+    print(f"\n=== many {name}")
+    files = f"/data/data/{PKG}/files"
+    adb("push", iso, "/data/local/tmp/d.iso")
+    sh(f"mkdir -p {files}; cp /data/local/tmp/d.iso {files}/{name}.iso; chown $(stat -c %u:%g /data/data/{PKG}) {files} {files}/{name}.iso; restorecon -R {files}")
+    prefs(render_scale=3)
+    for caps in ("+zrev,-zproj", "+zrev", "+zrev,-zproj", "+zrev"):
+        sh(f"am force-stop {PKG}; setprop debug.hakux.caps '{caps}'; logcat -c")
+        sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
+        time.sleep(12)
+        bad = 0
+        for n in range(pictures):
+            im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", raw=True))).convert("RGB")
+            w, h = im.size
+            box = im.crop((w // 2 - h // 3 - 60, h // 8, w // 2 + h // 3 + 60, h * 7 // 8))
+            red = sum(r > 100 and r > b for r, _, b in box.getdata())
+            if red > 400:
+                bad += 1
+                if bad <= 4:
+                    small = box.resize((100, 28), Image.NEAREST)
+                    print(f"{name} {caps} picture {n}: {red} red")
+                    for y in range(28):
+                        print("  |" + "".join("R" if p[0] > 100 and p[0] > p[2] else "b" if p[2] > 100 else "." for p in (small.getpixel((x, y)) for x in range(100))))
+        print(f"{name} {caps}: {bad} of {pictures} pictures with red")
+        print(sh("logcat -d -v brief | grep -E 'projection ' | tail -5 | cut -c1-200").strip())
+    sh("setprop debug.hakux.caps ''")
+    prefs(render_scale=1)
+
+
 def filters(name):
     """The ways a picture smaller than the screen is scaled up (the program running stays): each one the same
     picture as bilinear's but for the edges, which FSR, SGSR and the sharpening leave steeper."""
@@ -483,7 +514,7 @@ def main():
             edges(name, iso, next(iter(sorted(glob.glob("base/*.apk"))), None))
             continue
         if name.startswith(("walls-", "meshes-")):
-            walls(name, iso)
+            (many if os.path.exists("tools/ci/core_many") else walls)(name, iso)
             continue
         if name == "scene":
             base = sorted(glob.glob("base/*.apk"))
