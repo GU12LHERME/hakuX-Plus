@@ -15,7 +15,7 @@ def load(p):
 
 
 took, runs = collections.defaultdict(lambda: collections.defaultdict(list)), collections.Counter()
-stops, shown = collections.Counter(), collections.Counter()
+stops, shown, usual = collections.Counter(), collections.Counter(), {}
 subprocess.run([*ADB, "shell", "logcat -G 16M"], capture_output=True)
 end, k = time.time() + 60 * minutes, 0
 while time.time() < end:
@@ -34,6 +34,18 @@ while time.time() < end:
         a, b = load(p), load(g)
         n += 1
         took[t][name].append(100.0 if a.shape != b.shape else round(100 * float((np.abs(a - b).max(axis=2) > 24).mean()), 2))
+        if a.shape == b.shape:              # what is off, where, the first times (each picture's own usual aside)
+            m = np.abs(a - b).max(axis=2) > 24
+            v = round(100 * float(m.mean()), 2)
+            usual[t] = min(usual.get(t, 100.0), v)
+            if v > usual[t] + 0.3 and shown["where", t] < 3 and len(took[t][name]) > 1:
+                shown["where", t] += 1
+                ys, xs = np.nonzero(m)
+                rows, cols = np.bincount(ys, minlength=480), np.bincount(xs, minlength=640)
+                got = collections.Counter(map(tuple, a[m][::max(1, len(ys) // 400)].tolist())).most_common(3)
+                want = collections.Counter(map(tuple, b[m][::max(1, len(ys) // 400)].tolist())).most_common(3)
+                print(f"WHERE {name} {t} {v} x {xs.min()}..{xs.max()} y {ys.min()}..{ys.max()} rows {np.argsort(-rows)[:4].tolist()} "
+                      f"{np.sort(-rows)[:4].tolist()} cols {np.argsort(-cols)[:4].tolist()} {np.sort(-cols)[:4].tolist()} got {got} want {want}", flush=True)
     # LOOK="Suite/Test=rect ...": the renderer's lines (gpu_props' debug.hakux.pbdraws) around the draws of a
     # texture or a target of that size in this run, for one run that came out right and three that didn't
     for look in os.environ.get("LOOK", "").split():
