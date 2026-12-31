@@ -83,7 +83,9 @@ typedef struct HlePshKey {
                                            larger surface (ff.h HLE_NVRECT_GLSL);
                                            HLE_PSH_CSC, _FULL */
     uint8_t wbuf;                       /* W-buffering: depth = vW (HLE_WBUF_*_GLSL); 2: into
-                                           a buffer of distances to the far plane */
+                                           a buffer of distances to the far plane; 3 and 4
+                                           (hakuX Plus): the depth a DOT_ZW stage gives,
+                                           into either */
     uint8_t fbfetch;                    /* stages (bits 0-3) whose texture is the colour
                                            target drawn into: its pixel, read as the
                                            input attachment (set 2) */

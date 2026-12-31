@@ -419,7 +419,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
             "void main() {\n"
             "  vec4 v0 = vDiffuse, v1 = vSpecular;\n"
             "%s"
-            "  vec4 vTex3 = %s;\n", interp, interp, two_in, k->wbuf ? HLE_WBUF_IN_GLSL : "",
+            "  vec4 vTex3 = %s;\n", interp, interp, two_in, k->wbuf == 1 || k->wbuf == 2 ? HLE_WBUF_IN_GLSL : "",
         (k->fbfetch & ~HLE_FB_ZEQ) || k->sblend ?
             "layout(input_attachment_index = 0, set = 2, binding = 0) "
             "uniform subpassInput uFb;\n" : "",
@@ -437,7 +437,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                 "    return vec3(float(i.a << 8 | i.r), float(i.g << 8 | i.b), 65535.0) / 65535.0; }\n" : "",
         two ? "  if (!gl_FrontFacing) { v0 = vBack0; v1 = vBack1; }\n" : "",
         k->point_sprite ? "vec4(gl_PointCoord, 1.0, 1.0)" : "vTex3i");
-    if (k->wbuf) {
+    if (k->wbuf == 1 || k->wbuf == 2) {
         put(&b, HLE_WBUF_CALC_GLSL);
     }
     /* the table modes' distance: signed, as D3D's fog modes (LTCG 5849
@@ -471,6 +471,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
     put(&b, "  vec4 fogr = vec4(col(pc.fog_color).rgb, fogf);\n"
             "  float dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;\n%s",
         k->debug == 17 ? "  vec4 shdbg = vec4(0.0, 0.0, 0.0, 1.0);\n" : "");
+    bool zw = false;
     for (unsigned s = 0; s < 4; s++) {
         unsigned m = (k->tex_modes >> (5 * s)) & 0x1F;
         char raw[64];
@@ -621,7 +622,19 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                 s, m == HLE_PST_DOT_RFLCT_SPEC_CONST ? "uintBitsToFloat(pc.bump.xyz)"
                                                      : "vec3(vTex1.w, vTex2.w, vTex3.w)", s, s);
             break;
-        default:                        /* volume, BRDF, DOT_ZW, dependent AR/GB */
+        case HLE_PST_DOT_ZW:
+            /* the pixel's depth is the previous stage's dot over this one's
+             * (texm3x2depth), in the buffer's steps (a console's pictures:
+             * Pixel shader DotZW_*); no colour */
+            put(&b, "  vec4 t%u = vec4(0.0);\n", s);
+            if (k->wbuf >= 3) {
+                put(&b, "  precise float zq = clamp(dot%u / dot%u, 0.0, 1.0 / pc.zscale);\n"
+                        "  if (pc.zscale == uintBitsToFloat(0x33800000u) || pc.zscale == uintBitsToFloat(0x37800000u)) zq = floor(zq);\n"
+                        HLE_ZNORM_GLSL("zq", "zqn"), s - 1, s);
+                zw = true;
+            }
+            break;
+        default:                        /* volume, BRDF, dependent AR/GB */
             unsup |= 1u << m;
             put(&b, "  vec4 t%u = samp(%uu, nvproj(vTex%u).xy); /* mode %u */\n",
                 s, s, s, m);
@@ -695,7 +708,9 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
         "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n"
         "    oColor = vec4(r & 255) / 255.0; }\n", "oColor", k->sblend == 1 ? "+" : "-");
     }
-    put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL(k->wbuf) : "");
+    put(&b, "%s}\n", zw ? k->wbuf == 4 ? "  gl_FragDepth = 1.0 - clamp(zqn, 0.0, 1.0);\n"
+                                        : "  gl_FragDepth = clamp(zqn, 0.0, 1.0);\n"
+                       : k->wbuf == 1 || k->wbuf == 2 ? HLE_WBUF_STORE_GLSL(k->wbuf) : "");
     if (unsupported) {
         *unsupported = unsup;
     }

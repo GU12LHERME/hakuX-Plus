@@ -4036,6 +4036,10 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     }
     if (s->psh) {
         k.pk.wbuf = wbuf ? 1 + zrev : 0;
+        if (ds && s->rs[RS_ZENABLE] != 0 && (((k.pk.tex_modes >> 10) & 0x1F) == HLE_PST_DOT_ZW ||
+                                             ((k.pk.tex_modes >> 15) & 0x1F) == HLE_PST_DOT_ZW)) {
+            k.pk.wbuf = 3 + zrev;       /* the pixel shader's own depth */
+        }
     } else {
         k.ps.wbuf = wbuf ? 1 + zrev : 0;
     }

@@ -310,6 +310,23 @@ static void test_signs(void)
     }
 }
 
+/* DOT_ZW: the pixel's depth is stage 1's dot over stage 2's, in the buffer's steps */
+static void test_dot_zw(void)
+{
+    HlePshKey k = { .count = 1, .tex_modes = HLE_PST_PROJECT2D | HLE_PST_DOTPRODUCT << 5 | HLE_PST_DOT_ZW << 10 };
+    unsigned unsup = 1;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &unsup) > 0);       /* no depth test: nothing to write */
+    HT_CHECK(unsup == 0 && strstr(buf, "gl_FragDepth") == NULL);
+    k.wbuf = 3;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &unsup) > 0);
+    dump("psh_dot_zw");
+    HT_CHECK(strstr(buf, "zq = clamp(dot1 / dot2, 0.0, 1.0 / pc.zscale);") != NULL);
+    HT_CHECK(strstr(buf, "gl_FragDepth = clamp(zqn, 0.0, 1.0);") != NULL && strstr(buf, "vW") == NULL);
+    k.wbuf = 4;
+    HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &unsup) > 0);
+    HT_CHECK(strstr(buf, "gl_FragDepth = 1.0 - clamp(zqn, 0.0, 1.0);") != NULL);
+}
+
 static void test_overflow(void)
 {
     uint32_t rs[HLE_PS_REGS] = { 0 };
@@ -329,6 +346,7 @@ int main(void)
     HT_RUN(test_shadow_project);
     HT_RUN(test_bumpenv);
     HT_RUN(test_signs);
+    HT_RUN(test_dot_zw);
     HT_RUN(test_overflow);
     HT_DONE();
 }
