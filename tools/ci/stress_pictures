@@ -1,3 +1,4 @@
-25|3|Image blit/Line width,Screen z precision/Line width,Screen z precision/Lighting spotlight,Line width,Screen z precision
-plus4 52855092329
-now 52896317337
+30|3|Shade model,Line width,Vertex shader exceptional ILU,Surface clip,Depth buffer fixed function,Lighting spotlight,Vertex shader exceptional paths,Image blit,Texture border,Vertex shader ILU precision,Viewport,Texture 2D as cubemap,Stipple tests,FF composite rounding,Screen z precision,Attrib setter,Edge flag,Vertex shader independence tests,Weight setter
+a 52880972538
+b 52888572993
+d 52898324883
