@@ -361,7 +361,7 @@ def edges(name, iso, base):
 
 
 def walls(name, iso):
-    """Two walls far away, the blue one three depth steps in front of the red: how much red shows through."""
+    """Two walls far away, the blue one a step or two of depth in front of the red: how much red shows through."""
     from PIL import Image
     print(f"\n=== {name}")
     files, share = f"/data/data/{PKG}/files", {}
@@ -479,7 +479,7 @@ def main():
         if name.startswith("edges-"):
             edges(name, iso, next(iter(sorted(glob.glob("base/*.apk"))), None))
             continue
-        if name == "walls":
+        if name.startswith("walls-"):
             walls(name, iso)
             continue
         if name == "scene":

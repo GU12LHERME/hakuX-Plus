@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""nxdk's triangle sample turned into two walls far away, a blue one three steps of the depth buffer in front
+"""nxdk's triangle sample turned into two walls far away, a blue one a few steps of the depth buffer in front
 of a red one, each of its own quads, the camera going round them: as a game's windows in front of a building's
-bricks. No red may show. xbox_walls.py <nxdk/samples/triangle> <out folder>"""
+bricks. No red may show. xbox_walls.py <nxdk/samples/triangle> <out folder> <steps>"""
 import shutil, sys
 
-src, out = sys.argv[1:]
+src, out, steps = sys.argv[1:]
 shutil.copytree(src, out)
 p = out + "/main.c"
 s = open(p).read()
@@ -20,7 +20,7 @@ start = s.index("static const ColoredVertex verts[] = {")
 end = s.index("};", start) + 2
 s = s[:start] + """#define QUADS (7 * 5 + 9 * 6)
 static ColoredVertex verts[QUADS * 6];
-static const float CENTRE[3] = { 317.3f, 41.7f, -523.1f };
+static const float CENTRE[3] = { 634.6f, 83.4f, -1046.2f };
 
 static ColoredVertex *wall(ColoredVertex *v, int nx, int ny, float nearer, float red, float blue)
 {
@@ -54,8 +54,8 @@ static void camera(float m[4][4], float yaw)
 }
 """ + s[end:]
 swap("    init_shader();\n    alloc_vertices", """    init_shader();
-    wall(wall(verts, 7, 5, 0, 1, 0), 9, 6, 3.0f * 800 * 800 / 16777215, 0, 1);
-    alloc_vertices""")
+    wall(wall(verts, 7, 5, 0, 1, 0), 9, 6, STEPSf * 800 * 800 / 16777215, 0, 1);
+    alloc_vertices""".replace("STEPS", str(float(steps))))
 swap("        /* Send shader constants\n", """        camera(m_viewport, 0.6f * sinf(frames_total * 0.013f));
 
         /* Send shader constants
@@ -69,4 +69,4 @@ end = s.index("        pb_draw_text_screen();\n", start) + len("        pb_draw_
 s = s[:start] + s[end:]
 open(p, "w").write(s)
 m = open(out + "/Makefile").read()
-open(out + "/Makefile", "w").write(m.replace("triangle", "walls"))
+open(out + "/Makefile", "w").write(m.replace("triangle", "walls " + steps))
