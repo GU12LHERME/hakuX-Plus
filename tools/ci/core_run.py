@@ -387,6 +387,31 @@ def bench(iso):
     print(sh("which simpleperf; ps -T -o TID,PRI,NI,PCPU,CMD -p $(pidof io.github.gu12lherme.hakuxplus:native) | sort -k4 -n -r | head -40"))
 
 
+def versus(iso, before, rounds):
+    """The timed program by turns with the APK before and this one, on the same machine: one run of each says
+    nothing about a difference of a few milliseconds."""
+    files, took = f"/data/data/{PKG}/files", {}
+    adb("push", iso, "/data/local/tmp/d.iso")
+    for _ in range(rounds):
+        for build, apk in (("before", before), ("now", sys.argv[1])):
+            adb("install", "-r", "-d", apk)
+            sh(f"mkdir -p {files}; cp /data/local/tmp/d.iso {files}/bench.iso; chown $(stat -c %u:%g /data/data/{PKG}) {files} {files}/bench.iso; restorecon -R {files}")
+            for _ in range(2):
+                sh(f"am force-stop {PKG}; logcat -c")
+                sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/bench.iso'")
+                end = time.time() + 90
+                while time.time() < end and "bench done" not in sh("logcat -d"):
+                    time.sleep(1)
+                for test, us in re.findall(r"bench (\w+) (\d+) us", sh("logcat -d -v brief")):
+                    took.setdefault(test, {}).setdefault(build, []).append(int(us))
+    for test, t in took.items():
+        b, n = sorted(t.get("before", [])), sorted(t.get("now", []))
+        if b and n:
+            mb, mn = b[len(b) // 2], n[len(n) // 2]
+            print(f"versus {test}: before best {b[0]} middle {mb}; now best {n[0]} middle {mn} us; "
+                  f"best {(n[0] / b[0] - 1) * 100:+.1f}%, middle {(mn / mb - 1) * 100:+.1f}% ({len(b)} and {len(n)} runs)")
+
+
 def main():
     only = open("tools/ci/core_only").read().split() if os.path.exists("tools/ci/core_only") else []
     adb("root", check=False); time.sleep(2)
@@ -401,10 +426,7 @@ def main():
         if name == "bench":
             bench(iso)
             if glob.glob("base/*.apk"):
-                print("the same with the APK before:")
-                adb("install", "-r", "-d", sorted(glob.glob("base/*.apk"))[0])
-                bench(iso)
-                adb("install", "-r", "-d", sys.argv[1])
+                versus(iso, sorted(glob.glob("base/*.apk"))[0], 6)
             continue
         if name.startswith("edges-"):
             edges(name, iso, next(iter(sorted(glob.glob("base/*.apk"))), None))
