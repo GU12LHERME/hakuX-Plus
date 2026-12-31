@@ -45,3 +45,7 @@ for t, by in sorted(took.items()):
     odd = {name: [x for x in v if x > best + 0.8] for name, v in by.items()}
     if any(odd.values()):
         print(f"ODD {t} best {best}: " + "; ".join(f"{name} {len(o)}/{len(by[name])} {sorted(o)[-1] if o else ''}" for name, o in odd.items()))
+for t, by in sorted(took.items()):          # what each APK's pictures mostly are
+    mid = {name: sorted(v)[len(v) // 2] for name, v in by.items()}
+    if max(mid.values()) > 0.25:
+        print(f"MID {t} " + " ".join(f"{name}={m}" for name, m in mid.items()))
