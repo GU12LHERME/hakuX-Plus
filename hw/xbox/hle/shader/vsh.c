@@ -432,7 +432,7 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd, const char *ma
             "  if (isinf(w)) w = w > 0.0 ? uintBitsToFloat(0x5F800000u) : uintBitsToFloat(0xDF800000u);\n"
             "  vec2 scr = oPos.xy;\n"
             HLE_SUBPIXEL_GLSL("scr")
-            HLE_TEXEL_EDGE_GLSL("scr")
+            HLE_TEXEL_EDGE_SOLID_GLSL("scr", "proj.w > 0.0 && w != 1.0")
             "  vec2 ndc = scr * pc.vp + vec2(-1.0, 1.0);\n");
     /* The NV2A clips on the depth it tests: under W-buffering that is w (the
      * pixel stage's), and without a depth test nothing. The program's z then

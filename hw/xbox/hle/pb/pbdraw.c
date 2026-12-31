@@ -3819,27 +3819,32 @@ static const HleVshZRows *zproj_rows(uint64_t h, const void *slots, uint32_t n)
     return &e->r;
 }
 
-/* The draw's projection for its vertex shader (vsh the program's hash) */
+/* The draw's projection for its vertex shader (vsh the program's hash); the
+ * last number: a scene in perspective (ff.h HLE_TEXEL_EDGE_SOLID_GLSL) */
 static const float *zproj(bool ff, uint64_t vsh)
 {
-    static float out[4], none[4] = { 0.0f, 0.0f, -1.0f, 0.0f };
+    static float out[4];
     static uint64_t kvsh, kgen, kframe;
-    if (!hle_back_zproj() || ((R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF) != 2 ||
-        (R(NV097_SET_CONTROL0) & 0x11000u) || !R(0x030C)) {
-        return none;                        /* no 24-bit depth buffer, or it holds W */
-    }
+    static bool kdepth;
+    /* a 24-bit depth buffer that doesn't hold W */
+    const bool depth = hle_back_zproj() && ((R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF) == 2 &&
+                       !(R(NV097_SET_CONTROL0) & 0x11000u) && R(0x030C);
     if (!g_zp_ok) {
         hle_zproj_init(&g_zp);
         g_zp_ok = true;
         kvsh = 0;
     }
     const uint64_t gen = ff ? g_pd.ffgen : g_pd.cgen;
-    if (kvsh == vsh && kgen == gen && kframe == g_zp.frame + 1) {
+    if (kvsh == vsh && kgen == gen && kframe == g_zp.frame + 1 && kdepth == depth) {
         return out;
     }
     kvsh = vsh;
     kgen = gen;
     kframe = g_zp.frame + 1;
+    kdepth = depth;
+    const HleVshZRows *rows = NULL;
+    const float (*k)[4] = (const float (*)[4])g_pd.consts;
+    float c[HLE_FFHW_C_VPOFF + 1][4];
     if (ff) {
         static const HleVshZRows k_ff = {
             .n = 4,
@@ -3849,13 +3854,22 @@ static const float *zproj(bool ff, uint64_t vsh)
             .scale = { { 1, 255, 0 }, { 1, 255, 0 } },
             .offset = { 1, HLE_FFHW_C_VPOFF, 2 },
         };
-        float c[HLE_FFHW_C_VPOFF + 1][4];
         regs_f(c[HLE_FFHW_C_COMPOSITE + 2], 0x0680 + 32, 8);
         regs_f(c[HLE_FFHW_C_VPOFF], NV097_SET_VIEWPORT_OFFSET, 4);
-        hle_zproj_draw(&g_zp, &k_ff, (const float (*)[4])c, 16777215.0, out);
+        rows = &k_ff;
+        k = (const float (*)[4])c;
+    } else if (g_vh_prog.ok) {
+        rows = zproj_rows(vsh, g_vh_prog.slots, g_vh_prog.n);
+    }
+    if (depth) {
+        hle_zproj_draw(&g_zp, rows, k, 16777215.0, out);
     } else {
-        hle_zproj_draw(&g_zp, g_vh_prog.ok ? zproj_rows(vsh, g_vh_prog.slots, g_vh_prog.n) : NULL,
-                       (const float (*)[4])g_pd.consts, 16777215.0, out);
+        out[0] = out[1] = 0.0f;
+        out[2] = -1.0f;
+    }
+    out[3] = rows && hle_zproj_solid(rows, k) ? 1.0f : 0.0f;
+    if (!depth) {
+        return out;
     }
     static unsigned s_logged;
     if (g_zp.cur >= 0 && g_zp.e[g_zp.cur].total == 1 && s_logged < 40) {

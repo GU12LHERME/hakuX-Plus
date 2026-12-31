@@ -369,6 +369,24 @@ static inline const char *hle_push_glsl(void)
     "      vec2 tc = floor(" v ") + 0.5;\n" \
     "      " v " = mix(" v ", tc - 0.5 + fpx, lessThan(abs(" v " - tc), vec2(1.0 / 1024.0)));\n" \
     "      " v " = mix(" v ", vec2(fpx), lessThan(abs(" v " - 0.5 * (0.5 + fpx)), vec2(0.5 * (0.5 - fpx) + 1.0 / 1024.0))); } }\n"
+/* hakuX Plus: the same where solid (GLSL) tells a vertex of a scene in
+ * perspective: it is on a texel's centre by chance, and one in 500 was, on
+ * either axis: some 40 of a frame's 10,000 vertices moved a third of a pixel
+ * at 3x, others each time the camera moved. A wall tilted by that for a frame
+ * (ten steps of the depth buffer and more), and what lies on it flickered.
+ * Those move only when both their coordinates are on the centre, a flat
+ * picture's corner drawn through the scene's projection. */
+#define HLE_TEXEL_EDGE_SOLID_GLSL(v, solid) \
+    "  { uint rsc = (pc.flags >> 16) & 255u;\n" \
+    "    if (rsc > 1u && (pc.flags & 4096u) == 0u) {\n" \
+    "      float fpx = 0.5 / float(rsc);\n" \
+    "      vec2 tc = floor(" v ") + 0.5, td = abs(" v " - tc);\n" \
+    "      if (" solid ") {\n" \
+    "        if (max(td.x, td.y) < 1.0 / 4096.0) " v " = tc - 0.5 + fpx;\n" \
+    "      } else {\n" \
+    "        " v " = mix(" v ", tc - 0.5 + fpx, lessThan(td, vec2(1.0 / 1024.0)));\n" \
+    "        " v " = mix(" v ", vec2(fpx), lessThan(abs(" v " - 0.5 * (0.5 + fpx)), vec2(0.5 * (0.5 - fpx) + 1.0 / 1024.0)));\n" \
+    "      } } }\n"
 
 /* GLSL source into buf (NUL-terminated); returns its length, or 0 if it did
  * not fit. */

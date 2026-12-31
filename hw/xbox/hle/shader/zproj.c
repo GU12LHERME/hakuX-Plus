@@ -36,6 +36,16 @@ static double grain(double v)
     return ldexp(1.0, e - 150 + tz);
 }
 
+bool hle_zproj_solid(const HleVshZRows *r, const float (*c)[4])
+{
+    for (unsigned i = 0; i < r->n; i++) {
+        if (!r->row[i].one && num(r->row[i].w, c) != 0.0) {
+            return true;
+        }
+    }
+    return r->some;
+}
+
 static void give(const HleZProj *p, double t, float out[4])
 {
     const HleZProjEnt *e = &p->e[p->cur];

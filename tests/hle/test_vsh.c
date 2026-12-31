@@ -189,6 +189,8 @@ static void test_zrev(void)
     HT_CHECK(hle_vsh_glsl(&t[0][0], 6, &k, buf, sizeof(buf)) > 0);
     HT_CHECK(strstr(buf, "zD") == NULL && strstr(buf, "zd(") == NULL && strstr(buf, "16777215.0 -") == NULL);
     HT_CHECK(strstr(buf, "zc = w - (w * proj.x + proj.y);") != NULL);
+    /* a vertex in perspective stays where it is, near a texel's centre too */
+    HT_CHECK(strstr(buf, "if (proj.w > 0.0 && w != 1.0) {") != NULL);
     /* a w that isn't the one z was divided by: the depth the program left */
     t[5][3] &= ~1u;
     op(t[6], 1, 0, 60, 0, C, XYZW, 0, 0, 0, 0, 1, 0);                           /* MOV oPos.w, c[60].w */

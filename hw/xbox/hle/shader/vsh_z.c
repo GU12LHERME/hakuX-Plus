@@ -507,6 +507,7 @@ static bool finish(Ctx *c)
         ref(c, nk > 1 ? k[1] : 2, &z->rows.scale[1])) {
         rows(c, sign * zz, w);
     }
+    z->rows.some = !z->rows.n;
     return true;
 }
 

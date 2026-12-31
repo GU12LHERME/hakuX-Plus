@@ -185,6 +185,7 @@ static void test_apart(void)
     camera(m, eye, 0.3, 0.1, 0.1f, 1000.0f, true, ahead);
     ROWS();
     hle_zproj_draw(&p, &r, (const float (*)[4])g_c, S, first);
+    HT_CHECK(hle_zproj_solid(&r, (const float (*)[4])g_c));
     HT_CHECK(first[2] >= 0.0f && fabsf(first[1] - 0.10001f) < 1e-5f && fabsf(first[0] + 1.0001e-4f) < 1e-7f);
     /* a decal's nearer near plane, and another scene's */
     camera(m, eye, 0.3, 0.1, 0.1002f, 1000.0f, true, ahead);
@@ -214,6 +215,9 @@ static void test_apart(void)
     ROWS();
     g_c[99][0] = g_c[99][1] = g_c[99][2] = 0.0f;
     g_c[99][3] = 1.0f;
+    HT_CHECK(!hle_zproj_solid(&r, (const float (*)[4])g_c));
+    HT_CHECK(!hle_zproj_solid(&(HleVshZRows){ 0 }, (const float (*)[4])g_c));
+    HT_CHECK(hle_zproj_solid(&(HleVshZRows){ .some = true }, (const float (*)[4])g_c));
     hle_zproj_draw(&p, &r, (const float (*)[4])g_c, S, out);
     HT_CHECK(out[2] < 0.0f);
     ROWS();

@@ -51,6 +51,10 @@ void hle_zproj_init(HleZProj *p);
  * aren't known, the last draw's projection stands for it. depth_max: the
  * buffer's largest value. */
 void hle_zproj_draw(HleZProj *p, const HleVshZRows *r, const float (*c)[4], double depth_max, float out[4]);
+/* Whether W changes with the position: a scene in perspective, not a flat
+ * picture (rows not known, of a Z / W: taken for one, their w tells the
+ * shader) */
+bool hle_zproj_solid(const HleVshZRows *r, const float (*c)[4]);
 /* A frame ended */
 void hle_zproj_frame(HleZProj *p);
 

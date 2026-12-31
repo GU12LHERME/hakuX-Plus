@@ -36,6 +36,7 @@ typedef struct HleVshZRef { int8_t sign; uint8_t reg, comp; } HleVshZRef;
  * then scaled by the product of scale and moved by offset. */
 typedef struct HleVshZRows {
     uint8_t n;
+    bool some;                          /* n 0, but the depth is Z / W (constants A0 picks) */
     struct { HleVshZRef z, w; bool one; } row[HLE_VSHZ_ROWS];
     HleVshZRef scale[2], offset;
 } HleVshZRows;
