@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 static int g_kgsl_prio;                 /* nc_vk_driver_kgsl_priority */
-static int g_steady = 1;                /* nc_vk_driver_set_steady */
+static int g_steady = 0;                /* nc_vk_driver_set_steady */
 
 int nc_vk_driver_kgsl_priority(void)
 {
@@ -110,7 +110,8 @@ static uint32_t kgsl_chip(void)
  * (kgsl_priority above). Level 2 also keeps LRZ off, its coarse depth
  * buffer that rejects hidden blocks early: carried from pass to pass it has
  * rejected visible ones before (vk/quirks.h HLE_QUIRK_LRZ_CLEAR), at the cost
- * of shading what it would have skipped. The app's setting has all three. */
+ * of shading what it would have skipped. Off unless the user picks one: what
+ * either costs depends on the game. */
 static void turnip_steady(const char *dir)
 {
     if (!g_steady || getenv("TU_DEBUG") || !driver_is_mesa(dir)) {

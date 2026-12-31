@@ -68,7 +68,7 @@ class AppPrefs(context: Context) {
    * way (no flicker of what lies on what), 2 that and without its early depth rejection.
    */
   var turnipSteady: Int
-    get() = sp.getInt(KEY_TURNIP_STEADY, 1).coerceIn(0, 2)
+    get() = sp.getInt(KEY_TURNIP_STEADY, 0).coerceIn(0, 2)
     set(value) = sp.edit { putInt(KEY_TURNIP_STEADY, value) }
 
   /** Shaders compiled off the render thread, draws needing one skipped meanwhile (read at game start). */
@@ -146,9 +146,12 @@ class AppPrefs(context: Context) {
     get() = sp.getInt(NativeCoreActivity.PREF_SHARPEN, 0)
     set(value) = sp.edit { putInt(NativeCoreActivity.PREF_SHARPEN, value) }
 
-  /** Anisotropic filtering, at least this much, 2 to 16 (0: the game's own; read at game start). */
+  /**
+   * Anisotropic filtering, at least this much, 2 to 16 (0: the game's own; read at game start). Until
+   * the user picks one: 8 above the console's resolution, where the ground's blur shows, else the game's.
+   */
   var anisotropy: Int
-    get() = sp.getInt(NativeCoreActivity.PREF_ANISO, 0)
+    get() = sp.getInt(NativeCoreActivity.PREF_ANISO, if (renderScale > 1) 8 else 0)
     set(value) = sp.edit { putInt(NativeCoreActivity.PREF_ANISO, value) }
 
   /** The picture's outermost lines left out, as a television's edges hid them (read at game start). */

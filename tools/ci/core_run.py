@@ -77,6 +77,19 @@ def menu(item):
     return tap(item)
 
 
+def report(draws=0):
+    """The menu's report of a defect: eight pictures and what three frames draw, in the logs."""
+    logs = f"/data/data/{PKG}/files/logs/current"
+    menu("Report a defect in the picture")
+    time.sleep(10)
+    print(sh(f"ls -l {logs}; head -8 {logs}/defect-*-draws.txt | cut -c1-420"))
+    pictures = int(sh(f"ls {logs} | grep -c 'defect-.*jpg'") or 0)
+    lines = int(sh(f"cat {logs}/defect-*-draws.txt | grep -c vsh") or 0)
+    print(f"report: {pictures} pictures, {lines} draws")
+    if pictures < 8 or lines < draws:
+        raise SystemExit("error: the report of a defect isn't in the logs")
+
+
 def session(name):
     """The program left running by run(): the menu, a picture, Save and exit, and on from there."""
     print(f"\n=== {name}: the menu")
@@ -84,12 +97,7 @@ def session(name):
     menu("Take a screenshot")
     time.sleep(3)
     print(sh("ls -l /sdcard/Pictures/*/ 2>&1"))
-    menu("Report a defect in the picture")
-    time.sleep(8)
-    logs = f"{files}/logs/current"
-    print(sh(f"ls -l {logs}; wc -l {logs}/defect-*-draws.txt; head -12 {logs}/defect-*-draws.txt | cut -c1-420"))
-    if sh(f"ls {logs}/defect-*-8.jpg {logs}/defect-*-draws.txt | grep -c defect").strip() != "2":
-        print("error: the report of a defect isn't in the logs")
+    report()
     menu("Save and exit")
     time.sleep(8)
     print(sh(f"ls -lR {files}/native/states; cat {files}/play_log.json"))
@@ -448,6 +456,9 @@ def main():
             if base:
                 late(name, iso, [("before", base[0]), ("now", sys.argv[1])])
                 adb("install", "-r", "-d", sys.argv[1])
+            if name == "mesh":
+                run(name, iso)
+                report(3)
         if name == "hello":
             modded(name, iso)
             starts(iso)

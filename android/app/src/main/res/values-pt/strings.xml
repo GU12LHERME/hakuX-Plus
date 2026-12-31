@@ -119,9 +119,9 @@
   <string name="gpu_driver_add">Adicionar um driver</string>
   <string name="gpu_driver_add_desc">Um pacote de driver: um ZIP com um meta.json, como uma versão do Turnip. Um pacote com o mesmo nome de arquivo é substituído.</string>
   <string name="gpu_driver_steady">Evitar piscadas (Turnip)</string>
-  <string name="gpu_driver_steady_desc">O Turnip pode mudar o jeito de desenhar no meio do jogo, e aí as sombras e as texturas sobrepostas piscam. No Normal ele usa um jeito só (Adreno 7xx e mais novas). O Máximo também desliga um atalho do driver que pode esconder o que devia aparecer: tente se algo ainda piscar. Desligado fica como o driver quiser, às vezes mais rápido. Vale no próximo início de um jogo.</string>
-  <string name="gpu_driver_steady_off">Desligado</string>
-  <string name="gpu_driver_steady_on">Normal (recomendado)</string>
+  <string name="gpu_driver_steady_desc">Para um jogo em que as sombras ou as texturas sobrepostas piscam. O Turnip pode mudar o jeito de desenhar no meio do jogo; Ligado, ele usa um jeito só (Adreno 7xx e mais novas). O Máximo também desliga um atalho do driver que pode esconder o que devia aparecer, e é mais lento. Vale no próximo início de um jogo.</string>
+  <string name="gpu_driver_steady_off">Desligado (o driver escolhe)</string>
+  <string name="gpu_driver_steady_on">Ligado</string>
   <string name="gpu_driver_steady_max">Máximo</string>
   <string name="gpu_driver_delete">Excluir driver</string>
   <string name="gpu_driver_delete_text">%1$s será excluído do celular.</string>

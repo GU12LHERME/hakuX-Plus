@@ -90,7 +90,7 @@ scale = int(os.environ.get("SCALE") or 1)
 path = f"/data/data/{PKG}/shared_prefs/x1box_prefs.xml"
 open("/tmp/prefs.xml", "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
                                   '    <boolean name="async_shaders" value="false" />\n'
-                                  f'    <int name="render_scale" value="{scale}" />\n</map>\n')
+                                  f'    <int name="render_scale" value="{scale}" />\n    <int name="anisotropy" value="0" />\n</map>\n')
 sh(f"mkdir -p $(dirname {path})")
 adb("push", "/tmp/prefs.xml", path)
 sh(f"chown -R $(stat -c %u:%g /data/data/{PKG}) $(dirname {path}); chmod 660 {path}; restorecon -R $(dirname {path})")

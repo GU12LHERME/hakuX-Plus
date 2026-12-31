@@ -118,9 +118,9 @@
   <string name="gpu_driver_add">Add a driver</string>
   <string name="gpu_driver_add_desc">A driver package: a ZIP with a meta.json, such as a Turnip release. A package with the same file name is replaced.</string>
   <string name="gpu_driver_steady">Avoid flicker (Turnip)</string>
-  <string name="gpu_driver_steady_desc">Turnip can change how it draws in the middle of a game, and shadows and textures over others then flicker. Normal keeps it to one way (Adreno 7xx and newer). Maximum also turns off a shortcut of the driver that can hide what should show: try it if something still flickers. Off is the driver\'s own way, sometimes faster. Applies at the next game start.</string>
-  <string name="gpu_driver_steady_off">Off</string>
-  <string name="gpu_driver_steady_on">Normal (recommended)</string>
+  <string name="gpu_driver_steady_desc">For a game whose shadows or overlapping textures flicker. Turnip can change how it draws in the middle of a game; On keeps it to one way (Adreno 7xx and newer). Maximum also turns off a shortcut of the driver that can hide what should show, and is slower. Applies at the next game start.</string>
+  <string name="gpu_driver_steady_off">Off (the driver chooses)</string>
+  <string name="gpu_driver_steady_on">On</string>
   <string name="gpu_driver_steady_max">Maximum</string>
   <string name="gpu_driver_delete">Delete driver</string>
   <string name="gpu_driver_delete_text">%1$s will be deleted from the phone.</string>
