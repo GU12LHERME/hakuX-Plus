@@ -25,8 +25,9 @@ Das cerca de 3.700 cenas de teste, 2.580 saem iguais às do Xbox de verdade (era
 - Texturas com paleta trocada, com sinal e comprimidas; pontos grandes
 
 ### Resolução alta
-Em 3x, 2.631 cenas iguais às do console (eram 2.453).
+Cenas iguais às do console em 2x: 2.548 (eram 1.463). Em 3x: 2.624 (eram 2.453).
 
+- **Em 2x**, o que o jogo lê de volta de uma imagem é um pixel que foi desenhado, e não a média de quatro vizinhos (cores e dados saíam misturados)
 - Em 2x e 3x, uma imagem copiada de volta para a memória era perdida quando o jogo usava mais de oito tamanhos diferentes
 
 ### Patches
