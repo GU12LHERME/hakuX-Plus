@@ -216,18 +216,31 @@ static bool fifo_empty(void)
  * pb_fifo_handler could see the pusher busy and then the cache empty, and
  * waited for words that never came: a start in a thousand of its programs
  * never drew. The cache stays "not empty" after a busy pusher was seen, until
- * it is seen stopped or a few looks have passed. */
+ * it is seen stopped or a few looks have passed. And a handler that came
+ * between those looks could see the pusher stopped for it: nobody else looks
+ * at an empty cache over and over (who waits for it to empty goes on at the
+ * first), so it reads "not empty" now and then, and that wait ends too. */
 #define PUSH_SEEN_LOOKS 4
+#define EMPTY_LOOKS     256
 static int g_push_seen;                 /* looks left */
+static int g_empty_looks;               /* in a row */
 
 static bool cache_empty(void)
 {
     if (!fifo_empty()) {
+        __atomic_store_n(&g_empty_looks, 0, __ATOMIC_RELAXED);
         return false;
     }
     const int n = __atomic_load_n(&g_push_seen, __ATOMIC_RELAXED);
     if (n <= 0) {
-        return true;
+        const int e = __atomic_add_fetch(&g_empty_looks, 1, __ATOMIC_RELAXED);
+        if (e <= EMPTY_LOOKS) {
+            return true;
+        }
+        if (e >= EMPTY_LOOKS + PUSH_SEEN_LOOKS) {
+            __atomic_store_n(&g_empty_looks, 0, __ATOMIC_RELAXED);
+        }
+        return false;
     }
     __atomic_store_n(&g_push_seen, n - 1, __ATOMIC_RELAXED);
     static unsigned s_logged;

@@ -363,6 +363,38 @@ void nc_mmio_fault_sites(char *buf, size_t len)
     memset(g_mfs, 0, sizeof(g_mfs));
 }
 
+/* hakuX Plus: the guest runs in the chips' addresses, where no code is: a
+ * pointer or its stack went bad before (the pages of zeros there run as
+ * instructions for a minute, nothing else said so). Told once, with the
+ * registers and the stack, what is there and in which RAM. */
+static void wild_eip(NcCore *c, uint32_t eip, void *ucontext)
+{
+    static bool told;
+    NcFrame *f = told ? NULL : nc_cpu_fault_frame(c->cpu, ucontext);
+    if (!f) {
+        return;
+    }
+    told = true;
+    const uint32_t esp = nc_frame_gpr(f, NC_ESP);
+    nc_log("hakuX-native-frontier", "guest runs at %08x, no code there: eax %08x ebx %08x ecx %08x edx %08x esi %08x "
+           "edi %08x ebp %08x esp %08x (RAM %08x)", eip, nc_frame_gpr(f, NC_EAX),
+           nc_frame_gpr(f, NC_EBX), nc_frame_gpr(f, NC_ECX), nc_frame_gpr(f, NC_EDX), nc_frame_gpr(f, NC_ESI),
+           nc_frame_gpr(f, NC_EDI), nc_frame_gpr(f, NC_EBP), esp, nc_vm_phys(&c->vm, esp));
+    for (int32_t at = -128; at < 512; at += 64) {
+        char l[200];
+        int n = 0;
+        for (uint32_t i = 0; i < 16; i++) {
+            const uint32_t a = esp + (uint32_t)at + 4 * i;
+            if (nc_vm_phys(&c->vm, a) == UINT32_MAX) {
+                n += snprintf(l + n, sizeof(l) - (size_t)n, " --------");
+            } else {
+                n += snprintf(l + n, sizeof(l) - (size_t)n, " %08x", nc_vm_rd32(&c->vm, a));
+            }
+        }
+        nc_log("hakuX-native-frontier", "  esp%+d:%s", at, l);
+    }
+}
+
 bool nc_core_fault(NcCore *c, int sig, siginfo_t *info, void *ucontext)
 {
     if (sig == SIGILL) {
@@ -424,9 +456,13 @@ bool nc_core_fault(NcCore *c, int sig, siginfo_t *info, void *ucontext)
     }
     if (nc_mmio_fault(&c->vm, info, ucontext)) {
         __atomic_fetch_add(&g_nc_faults_mmio, 1, __ATOMIC_RELAXED);
-        mmio_fault_sample(nc_cpu_guest_eip_at(c->cpu, pc));
+        const uint32_t eip = nc_cpu_guest_eip_at(c->cpu, pc);
+        mmio_fault_sample(eip);
+        if (eip >= 0xFD000000u && eip != UINT32_MAX) {
+            wild_eip(c, eip, ucontext);
+        }
         /* From translated code: that instruction is hooked from now on. */
-        nc_x86mmio_note(nc_cpu_guest_eip_at(c->cpu, pc));
+        nc_x86mmio_note(eip);
         return true;
     }
     /* A guest page the guest doesn't have: the title's page tables may map
