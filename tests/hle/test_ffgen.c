@@ -225,7 +225,7 @@ static void test_points(void)
     HleFfVsKey vk = { .fvf = 0x142, .ntex = 4, .points = 2 };
     HT_CHECK(hle_ff_vs_needs_ubo(&vk));
     HT_CHECK(hle_ff_vs_glsl(&vk, buf, sizeof(buf)) > 0);
-    HT_CHECK(strstr(buf, "gl_PointSize = clamp(ps, f[104].y, f[104].z) * f[105].w") != NULL);
+    HT_CHECK(strstr(buf, "gl_PointSize = min(clamp(ps, f[104].y, f[104].z) * f[105].w, 64.0)") != NULL);
     HT_CHECK(strstr(buf, "inversesqrt") != NULL);
     dump("points", "vert");
     vk.fvf = 0x164;                     /* XYZRHW | PSIZE | DIFFUSE | TEX1: constant size */
