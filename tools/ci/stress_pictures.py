@@ -42,7 +42,7 @@ while time.time() < end:
 print("RUNS", dict(runs), "STOPPED", dict(stops))
 for t, by in sorted(took.items()):
     best = min(min(v) for v in by.values())
-    odd = {name: [x for x in v if x > best + 0.8] for name, v in by.items()}
+    odd = {name: [x for x in v if x > best + 0.3] for name, v in by.items()}
     if any(odd.values()):
         print(f"ODD {t} best {best}: " + "; ".join(f"{name} {len(o)}/{len(by[name])} {sorted(o)[-1] if o else ''}" for name, o in odd.items()))
 for t, by in sorted(took.items()):          # what each APK's pictures mostly are
