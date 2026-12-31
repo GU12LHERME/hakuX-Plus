@@ -46,10 +46,11 @@ while time.time() < end:
         ls = subprocess.run([*ADB, "shell", "logcat -d | grep -E 'hakuX-hle-pb' | grep -vE 'per s|kicks'"], capture_output=True, text=True).stdout.splitlines()
         at = [i for i, l in enumerate(ls) if re.search(mark, l)]
         print(f"LOOK {name} {t} {kind[1]} {v[0]}: {len(ls)} lines, {len(at)} of it")
-        for i in at[:6]:
-            for l in ls[max(0, i - 4):i + 3]:
-                print("  ", l[19:26], l[50:520])
-            print("   --", flush=True)
+        near = sorted({j for i in at[:40] for j in range(max(0, i - 3), min(len(ls), i + 9))})
+        for n_, j in enumerate(near[:90]):
+            if n_ and near[n_ - 1] != j - 1:
+                print("   --")
+            print("  ", ls[j][40:560], flush=True)
     runs[name] += 1
     print(f"{time.strftime('%T')} {name}: {n} pictures", "" if n else r.stdout[-1500:] + r.stderr[-1500:], flush=True)
     if "stopped at" in r.stdout:
