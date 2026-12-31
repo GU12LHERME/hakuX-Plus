@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The APK's core on an arm64 Android, running Xbox programs: core_run.py hakuX-Plus.apk <folder of .iso>"""
-import glob, io, os, subprocess, sys, time
+import glob, io, os, re, subprocess, sys, time
 
 PKG = "io.github.gu12lherme.hakuxplus"
 ADB = ["adb", "-s", "localhost:5555"]
