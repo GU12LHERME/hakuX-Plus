@@ -1,5 +1,14 @@
 # hakuX Plus
 
+## 1.3.0-plus.9
+
+### Som
+- **Jogo que fecha de repente no meio da partida** (visto no Marvel Ultimate Alliance, depois de 32 minutos): o chip de som avisa o jogo quando um som termina. Às vezes o emulador dava esse aviso atrasado, de um som que o jogo já tinha apagado, e o jogo procurava um dado que não existia mais e fechava. Agora o aviso só sai se o som ainda está na lista do jogo naquele instante
+  - Vale para os jogos que usam a biblioteca de som padrão do Xbox (DirectSound)
+  - O mesmo atraso podia calar um som que tinha acabado de começar
+  - Cada aviso também chegava duas vezes; agora chega uma, como no console
+  - Num teste que começa e apaga sons sem parar, eram 797 avisos errados em 15 segundos; agora, nenhum
+
 ## 1.3.0-plus.8
 
 ### Imagem

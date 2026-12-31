@@ -97,7 +97,9 @@ void apu_thread_start(pthread_t *t, const char *name, void *(*fn)(void *), void 
 static void update_irq(MCPXAPUState *d)
 {
     pthread_mutex_lock(&d->irq_lock);
-    if (d->regs[NV_PAPU_FECTL] & NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
+    /* a mode, not bits: halted, as DirectSound's handler leaves it for a
+     * moment on its way from a trap, it told of that trap again */
+    if ((apu_ld(&d->regs[NV_PAPU_FECTL]) & NV_PAPU_FECTL_FEMETHMODE) == NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
         apu_or(&d->regs[NV_PAPU_ISTS], NV_PAPU_ISTS_FETINTSTS);
     }
     if ((d->regs[NV_PAPU_IEN] & NV_PAPU_ISTS_GINTSTS) &&
@@ -185,6 +187,21 @@ static void mcpx_apu_write(MCPXAPUState *d, uint32_t addr, uint64_t val,
         pthread_cond_broadcast(&d->cond);
         break;
     case NV_PAPU_FECTL:
+        /* hakuX Plus: a trap let go is no interrupt anymore. DirectSound's
+         * handler acknowledges first and handles after: acknowledged with the
+         * FE still trapped, the trap's interrupt was up again, and the
+         * handler took a voice it had just released a second time. The
+         * handler's own stores (a voice off its list) are seen by whoever
+         * sees the FE run (vp.c idle_report). */
+        pthread_mutex_lock(&d->irq_lock);
+        __atomic_store_n(&d->regs[addr], (uint32_t)val, __ATOMIC_SEQ_CST);
+        if ((val & NV_PAPU_FECTL_FEMETHMODE) != NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
+            apu_and(&d->regs[NV_PAPU_ISTS], ~NV_PAPU_ISTS_FETINTSTS);
+        }
+        pthread_mutex_unlock(&d->irq_lock);
+        update_irq(d);
+        pthread_cond_broadcast(&d->cond);
+        break;
     case NV_PAPU_SECTL:
         apu_st(&d->regs[addr], val);
         pthread_cond_broadcast(&d->cond);

@@ -551,6 +551,9 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
     case NV1BA0_PIO_VOICE_LOCK:
         voice_lock(d, d->regs[NV_PAPU_FECV], argument & 1, true);
         break;
+    case NV1BA0_PIO_SET_LISTS_ENABLE:
+        d->vp.lists_off = !(argument & 1);
+        break;
     case NV1BA0_PIO_SET_ANTECEDENT_VOICE:
         d->regs[NV_PAPU_FEAV] = argument;
         break;
@@ -929,19 +932,6 @@ static void fe_method(MCPXAPUState *d, uint32_t method, uint32_t argument)
         d->vp.submix_headroom[slot] =
             argument & NV1BA0_PIO_SET_SUBMIX_HEADROOM_AMOUNT;
         break;
-    case SE2FE_IDLE_VOICE:
-        if (d->regs[NV_PAPU_FETFORCE1] & NV_PAPU_FETFORCE1_SE2FE_IDLE_VOICE) {
-            d->regs[NV_PAPU_FECTL] &= ~NV_PAPU_FECTL_FEMETHMODE;
-            d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FEMETHMODE_TRAPPED;
-            d->regs[NV_PAPU_FECTL] &= ~NV_PAPU_FECTL_FETRAPREASON;
-            d->regs[NV_PAPU_FECTL] |= NV_PAPU_FECTL_FETRAPREASON_REQUESTED;
-            DPRINTF("idle voice %d\n", argument);
-            apu_st(&d->set_irq, true);
-        } else {
-            DPRINTF("ignoring idle voice %d without FETFORCE1 request\n",
-                    argument);
-        }
-        break;
     default:
         DPRINTF("fe_method: unknown method 0x%x\n", method);
         break;
@@ -993,6 +983,7 @@ void mcpx_apu_vp_write(void *opaque, uint32_t addr, uint64_t val, unsigned int s
             get_method_str(addr), val);
 
     switch (addr) {
+    case NV1BA0_PIO_SET_LISTS_ENABLE:
     case NV1BA0_PIO_SET_ANTECEDENT_VOICE:
     case NV1BA0_PIO_VOICE_LOCK:
     case NV1BA0_PIO_VOICE_ON:
@@ -2500,24 +2491,71 @@ static void voice_work_finalize(MCPXAPUState *d)
  * to stop playing; with its first voice reported every frame and ignored,
  * the group was never released and the game spun in GetStatus, loading,
  * where the guest turned the three off within one frame (the Odin 3). */
-static void idle_report(MCPXAPUState *d, const uint16_t *idle, unsigned n)
+/* The idle voices on the lists as they are now, in list order, but those the
+ * guest holds (VOICE_LOCK); fe_spin held: no method of the guest's runs */
+static unsigned idle_now(MCPXAPUState *d, uint8_t *c, uint16_t *idle)
 {
-    unsigned k = 0;
-    for (unsigned i = 0; i < n; i++) {
-        if (idle[i] == g_idle_last) {
-            k = i + 1 < n ? i + 1 : 0;
-            break;
+    uint64_t seen[MCPX_HW_MAX_VOICES / 64] = {0};
+    unsigned n = 0;
+    for (int list = 0; list < 3; list++) {
+        uint32_t v = __atomic_load_n(&d->regs[voice_list_regs[list].top], __ATOMIC_ACQUIRE);
+        while (v < MCPX_HW_MAX_VOICES && !(seen[v / 64] & 1ull << (v % 64))) {
+            seen[v / 64] |= 1ull << (v % 64);
+            const uint32_t next = voice_get_mask_nolock(d, c, v, NV_PAVS_VOICE_TAR_PITCH_LINK,
+                                                        NV_PAVS_VOICE_TAR_PITCH_LINK_NEXT_VOICE_HANDLE);
+            if (!is_voice_locked(d, (uint16_t)v) &&
+                !voice_get_mask_nolock(d, c, v, NV_PAVS_VOICE_PAR_STATE, NV_PAVS_VOICE_PAR_STATE_ACTIVE_VOICE)) {
+                idle[n++] = (uint16_t)v;
+            }
+            v = next;
         }
     }
-    if (!n || !apu_spin_trylock(&d->vp.fe_spin)) {
+    return n;
+}
+
+/* hakuX Plus: reported as the lists are now, not as the frame's walk found
+ * them: that walk can be milliseconds old (a voice the guest holds is waited
+ * for, the thread preempted), and the guest takes the last trap meanwhile. Its
+ * handler unlinks the voice, lets the FE go on, and the voice's object is
+ * freed; reported again, DirectSound looked the object up and read through a
+ * NULL pointer (Marvel Ultimate Alliance, after half an hour: guest address
+ * 0x64, the program gone), and a voice turned on again since was taken for
+ * over and its sound lost. The FE seen running, the handler's stores before
+ * it are seen too. Nor while the FE is halted (the handler, half way) or
+ * while the guest has the lists for itself. */
+static void idle_report(MCPXAPUState *d, uint8_t *c)
+{
+    if (!apu_spin_trylock(&d->vp.fe_spin)) {
+        /* one trap at a time, its method and argument written whole (fe_spin:
+         * the guest's methods run on its CPU meanwhile); only tried: the walk
+         * holds the voice locks of its batch, which a guest write may be
+         * waiting on (a voice not reported now is in a later frame: it stays
+         * listed) */
         return;
     }
-    /* one trap at a time, its method and argument written whole (fe_spin:
-     * the guest's methods run on its CPU meanwhile); only tried: the walk
-     * holds the voice locks of its batch, which a guest write may be waiting
-     * on (a voice not reported now is in a later frame: it stays listed) */
-    if ((d->regs[NV_PAPU_FECTL] & NV_PAPU_FECTL_FEMETHMODE) != NV_PAPU_FECTL_FEMETHMODE_TRAPPED) {
-        fe_method(d, SE2FE_IDLE_VOICE, idle[k]);
+    uint32_t fectl = __atomic_load_n(&d->regs[NV_PAPU_FECTL], __ATOMIC_ACQUIRE);
+    uint16_t idle[MCPX_HW_MAX_VOICES];
+    const unsigned n = (fectl & NV_PAPU_FECTL_FEMETHMODE) == NV_PAPU_FECTL_FEMETHMODE_FREE_RUNNING &&
+                       !d->vp.lists_off ? idle_now(d, c, idle) : 0;
+    if (n) {
+        unsigned k = 0;
+        for (unsigned i = 0; i < n; i++) {
+            if (idle[i] == g_idle_last) {
+                k = i + 1 < n ? i + 1 : 0;
+                break;
+            }
+        }
+        if (d->regs[NV_PAPU_FETFORCE1] & NV_PAPU_FETFORCE1_SE2FE_IDLE_VOICE) {
+            apu_st(&d->regs[NV_PAPU_FEDECMETH], SE2FE_IDLE_VOICE);
+            apu_st(&d->regs[NV_PAPU_FEDECPARAM], idle[k]);
+            const uint32_t trap = (fectl & ~(NV_PAPU_FECTL_FEMETHMODE | NV_PAPU_FECTL_FETRAPREASON)) |
+                                  NV_PAPU_FECTL_FEMETHMODE_TRAPPED | NV_PAPU_FECTL_FETRAPREASON_REQUESTED;
+            /* (the guest writes FECTL without fe_spin: its value stays) */
+            if (__atomic_compare_exchange_n(&d->regs[NV_PAPU_FECTL], &fectl, trap, false, __ATOMIC_SEQ_CST,
+                                            __ATOMIC_ACQUIRE)) {
+                apu_st(&d->set_irq, true);
+            }
+        }
         off_notify_now(d, idle[k]);     /* its VOICE_OFF's, with the trap (voice_off) */
         g_idle_last = idle[k];
     }
@@ -2537,8 +2575,7 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
      * MCPX_HW_MAX_VOICES would overrun the queue. */
     uint64_t queued[MCPX_HW_MAX_VOICES / 64] = {0};
     uint64_t listed[MCPX_HW_MAX_VOICES / 64] = {0};   /* the voices on a list now */
-    uint16_t idle[MCPX_HW_MAX_VOICES];  /* the idle voices on them, in list order */
-    unsigned nidle = 0;
+    bool idle = false;                  /* an idle voice on them */
 
     /* Process all voices, mixing each into the affected MIXBINs */
     for (int list = 0; list < 3; list++) {
@@ -2578,9 +2615,7 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
                 voice_work_enqueue(d, v, list);
                 break;
             case VOICE_IDLE:
-                if (nidle < ARRAY_SIZE(idle)) {
-                    idle[nidle++] = (uint16_t)v;    /* reported below (idle_report) */
-                }
+                idle = true;                        /* reported below (idle_report) */
                 break;
             case VOICE_HELD:
                 break;          /* listed: its VOICE_OFF's notification waits */
@@ -2588,7 +2623,9 @@ void mcpx_apu_vp_frame(MCPXAPUState *d, float mixbins[NUM_MIXBINS][NUM_SAMPLES_P
             d->regs[current] = d->regs[next];
         }
     }
-    idle_report(d, idle, nidle);
+    if (idle) {
+        idle_report(d, c);
+    }
     /* the guest's VOICE_OFFs (voice_off): notified once their voice has
      * left the lists, its release done */
     for (unsigned w = 0; w < MCPX_HW_MAX_VOICES / 64; w++) {
@@ -2662,6 +2699,7 @@ void mcpx_apu_vp_reset(MCPXAPUState *d)
     memset(d->vp.voice_wrote, 0, sizeof(d->vp.voice_wrote));
     memset(g_off_pending, 0, sizeof(g_off_pending));
     g_idle_last = 0xFFFF;
+    d->vp.lists_off = false;
     for (int v = 0; v < ARRAY_SIZE(d->vp.filters); v++) {
         hrtf_filter_init(&d->vp.filters[v].hrtf);
     }

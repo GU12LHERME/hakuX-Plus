@@ -126,6 +126,11 @@
 
 /* audio processor object / front-end messages */
 #define NV1BA0_PIO_FREE                                  0x00000010
+/* hakuX Plus: 0: the SE leaves its voice lists alone from its next pass on,
+ * 1: it walks them again. By its one use in the XDK's DirectSound (5849): 0
+ * and a frame's wait before it unlinks a voice outside its interrupt
+ * handler, then 1 */
+#define NV1BA0_PIO_SET_LISTS_ENABLE                      0x0000010C
 #define NV1BA0_PIO_SET_ANTECEDENT_VOICE                  0x00000120
 #   define NV1BA0_PIO_SET_ANTECEDENT_VOICE_HANDLE           0x0000FFFF
 #   define NV1BA0_PIO_SET_ANTECEDENT_VOICE_LIST             0x00030000

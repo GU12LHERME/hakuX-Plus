@@ -117,6 +117,7 @@ typedef struct {
     uint16_t held_frames[MCPX_HW_MAX_VOICES];
     ApuSpin voice_spinlocks[MCPX_HW_MAX_VOICES];
     ApuSpin fe_spin;   /* fe_method: the guest's methods against the VP's traps */
+    bool lists_off;    /* NV1BA0_PIO_SET_LISTS_ENABLE 0; not saved */
 
     struct {
         int current_entry;
