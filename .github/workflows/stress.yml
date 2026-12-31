@@ -83,6 +83,7 @@ jobs:
         run: |
           if [ -s tools/ci/stress_pictures ]; then
             IFS='|' read -r minutes scale suites < <(head -1 tools/ci/stress_pictures)
+            export LOOK="$(cat tools/ci/stress_look 2> /dev/null)"
             python3 tools/ci/stress_pictures.py "$minutes" "$scale" "$suites" $(for a in by/*/*.apk; do echo "$(basename "$(dirname "$a")")=$a"; done)
           else
             python3 tools/ci/stress.py out/*.apk xbox $(cat tools/ci/stress)

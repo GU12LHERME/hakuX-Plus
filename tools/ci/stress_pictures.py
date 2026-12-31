@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A few suites of the GPU test over and over with several APKs by turns, on one machine: which pictures come out
 other than they mostly do, and with which APK. stress_pictures.py <minutes> <scale> <suite,suite> <name=apk>..."""
-import collections, glob, os, shutil, subprocess, sys, time
+import collections, glob, os, re, shutil, subprocess, sys, time
 import numpy as np
 from PIL import Image
 
@@ -15,7 +15,8 @@ def load(p):
 
 
 took, runs = collections.defaultdict(lambda: collections.defaultdict(list)), collections.Counter()
-stops = collections.Counter()
+stops, shown = collections.Counter(), collections.Counter()
+subprocess.run([*ADB, "shell", "logcat -G 16M"], capture_output=True)
 end, k = time.time() + 60 * minutes, 0
 while time.time() < end:
     name, apk = apks[k % len(apks)]
@@ -33,6 +34,22 @@ while time.time() < end:
         a, b = load(p), load(g)
         n += 1
         took[t][name].append(100.0 if a.shape != b.shape else round(100 * float((np.abs(a - b).max(axis=2) > 24).mean()), 2))
+    # LOOK="Suite/Test=rect ...": the renderer's lines (gpu_props' debug.hakux.pbdraws) around the draws of a
+    # texture or a target of that size in this run, for one run that came out right and three that didn't
+    for look in os.environ.get("LOOK", "").split():
+        t, mark = look.split("=")
+        v = took[t + ".png"][name][-1:] or [100.0]
+        kind = (t, "off" if v[0] > 1 else "right")
+        if shown[kind] >= (3 if v[0] > 1 else 1):
+            continue
+        shown[kind] += 1
+        ls = subprocess.run([*ADB, "shell", "logcat -d | grep -E 'hakuX-hle-pb' | grep -vE 'per s|kicks'"], capture_output=True, text=True).stdout.splitlines()
+        at = [i for i, l in enumerate(ls) if re.search(mark, l)]
+        print(f"LOOK {name} {t} {kind[1]} {v[0]}: {len(ls)} lines, {len(at)} of it")
+        for i in at[:6]:
+            for l in ls[max(0, i - 4):i + 3]:
+                print("  ", l[19:26], l[50:520])
+            print("   --", flush=True)
     runs[name] += 1
     print(f"{time.strftime('%T')} {name}: {n} pictures", "" if n else r.stdout[-1500:] + r.stderr[-1500:], flush=True)
     if "stopped at" in r.stdout:
