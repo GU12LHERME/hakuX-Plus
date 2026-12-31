@@ -1,5 +1,32 @@
 # hakuX Plus
 
+## 1.3.0-plus.5
+
+Sem funções novas: só o que já existia, melhor. Os números são dos testes automáticos, comparados com a plus.4 na mesma máquina.
+
+### Desempenho
+- **Processador emulado**: o código traduzido ficou com metade do tamanho (3,4 instruções ARM para cada uma do Xbox, em vez de 7), e a tradução em si é cerca de 4 vezes mais rápida
+- **Sombreadores**: cada um é compilado cerca de 24% mais rápido, sem as funções que não usa. Na primeira vez em cada jogo depois da atualização eles são refeitos, e o jogo pode engasgar mais que o normal
+- **Mistura completa do som**: cerca de 23% mais leve, com o mesmo volume
+
+### Quadros atrasados e travadas
+- **Quadros que demoravam o dobro**: um aviso da GPU podia ser perdido, e o jogo só andava no quadro seguinte
+- **Travada rara**: a GPU parava de ler comandos antes de avisar que a fila estava vazia, e o programa esperava para sempre
+
+### Imagem
+- **Relevo, água, calor e vidro**: a matriz das distorções era lida na ordem errada, e o brilho delas parava em 1
+- **Reflexos** com olhar constante
+- **Recortes de tela**: até oito retângulos de qualquer forma, para dentro ou para fora
+- **Cores chapadas**: cada figura usa o vértice que o console usa
+- Texturas com paleta trocada, com sinal e comprimidas; pontos grandes
+
+### Resolução alta
+- Em 2x e 3x, uma imagem copiada de volta para a memória era perdida quando o jogo usava mais de oito tamanhos diferentes
+
+### Patches
+- **Ultimate Spider-Man a 60 fps**: tempos que o jogo conta em quadros ficavam com metade da duração. Agora duram o mesmo que a 30 fps
+- **Marvel: Ultimate Alliance a 60 fps**: só é aplicado se o código esperado estiver no lugar
+
 ## 1.3.0-plus.4
 
 As imagens do emulador agora são comparadas com as de um Xbox de verdade, com cerca de 3.700 cenas de teste livres (nxdk_pgraph_tests, de abaire). São iguais às do console 2.412 delas. No começo quase nenhuma era, por defeitos que pegavam sobretudo programas caseiros; corrigidos esses, eram 1.423. O que falta são quase só casos raros, que os jogos não costumam usar.
