@@ -54,7 +54,7 @@ static void camera(float m[4][4], float yaw)
 }
 """ + s[end:]
 swap("    init_shader();\n    alloc_vertices", """    init_shader();
-    wall(wall(verts, 7, 5, 0, 1, 0), 9, 6, STEPSf * 800 * 800 / 16777215, 0, 1);
+    wall(wall(verts, 9, 6, STEPSf * 800 * 800 / 16777215, 0, 1), 7, 5, 0, 1, 0);
     alloc_vertices""".replace("STEPS", str(float(steps))))
 swap("        /* Send shader constants\n", """        camera(m_viewport, 0.6f * sinf(frames_total * 0.013f));
 
@@ -64,6 +64,12 @@ swap("        draw_arrays(NV097_SET_BEGIN_END_OP_TRIANGLES, 0, num_vertices);\n"
      "        for (i = 0; i < num_vertices; i += 240) {\n"
      "            draw_arrays(NV097_SET_BEGIN_END_OP_TRIANGLES, i, num_vertices - i < 240 ? num_vertices - i : 240);\n"
      "        }\n")
+swap("""        /* Set shader constants cursor at C0 */
+""", """        p = pb_push1(p, NV097_SET_DEPTH_TEST_ENABLE, 1);
+        p = pb_push1(p, NV097_SET_CULL_FACE_ENABLE, 0);
+
+        /* Set shader constants cursor at C0 */
+""")
 start = s.index('        pb_print("Triangle Demo\\n");')
 end = s.index("        pb_draw_text_screen();\n", start) + len("        pb_draw_text_screen();\n")
 s = s[:start] + s[end:]
