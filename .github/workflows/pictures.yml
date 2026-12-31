@@ -1,0 +1,34 @@
+# Pictures of an earlier GPU test looked at again beside the console's: tools/ci/look, "<run> <picture or prefix>...".
+name: Pictures
+
+on:
+  push:
+    branches: [plus]
+    paths: ['tools/ci/look', '.github/workflows/pictures.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pictures
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: read -r run pick < tools/ci/look; echo "run=$run" >> "$GITHUB_ENV"; echo "PICK=$pick" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: pictures-*
+          path: pictures
+          merge-multiple: true
+          run-id: ${{ env.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          git clone -q --depth 1 https://github.com/abaire/nxdk_pgraph_tests_golden_results.git golden
+          python3 -c 'import numpy, PIL' 2> /dev/null || sudo apt-get install -y -q python3-numpy python3-pil > /dev/null
+          python3 tools/ci/gpu_compare.py pictures golden/results table
