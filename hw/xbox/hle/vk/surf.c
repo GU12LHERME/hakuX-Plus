@@ -699,7 +699,7 @@ static void general_use(VkCommandBuffer cb, HleVkSurf *s, VkImageLayout to)
             VkClearColorValue z = { { 0 } };
             T.vkCmdClearColorImage(cb, o->img, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &all);
         } else {
-            VkClearDepthStencilValue z = { 1.0f, 0 };
+            VkClearDepthStencilValue z = { hle_surf_depth(o, 1.0f), 0 };
             T.vkCmdClearDepthStencilImage(cb, o->img, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &all);
         }
         o->layout = VK_IMAGE_LAYOUT_GENERAL;

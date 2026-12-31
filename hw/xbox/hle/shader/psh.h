@@ -82,7 +82,8 @@ typedef struct HlePshKey {
                                            texture kept to its own size, part of a
                                            larger surface (ff.h HLE_NVRECT_GLSL);
                                            HLE_PSH_CSC, _FULL */
-    uint8_t wbuf;                       /* W-buffering: depth = vW (HLE_WBUF_*_GLSL) */
+    uint8_t wbuf;                       /* W-buffering: depth = vW (HLE_WBUF_*_GLSL); 2: into
+                                           a buffer of distances to the far plane */
     uint8_t fbfetch;                    /* stages (bits 0-3) whose texture is the colour
                                            target drawn into: its pixel, read as the
                                            input attachment (set 2) */
@@ -98,6 +99,8 @@ typedef struct HlePshKey {
                                            (4 bits: alpha, red, green, blue) */
     uint8_t halves;                     /* stages whose texture is YB16YA16 (bits 0-3), sampled
                                            as signed (4-7): its bytes from the filtered halves */
+    uint8_t shadow_rev;                 /* shadow stages (bits 0-3) whose surface holds the
+                                           distance to the far plane (vk/draw.c zrev) */
     uint32_t ckey[4];
 } HlePshKey;
 #define HLE_PSH_TWOSIDE 0x20u           /* HlePshKey.vol: a back face's colours are the back ones */

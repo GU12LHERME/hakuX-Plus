@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "hw/xbox/hle/shader/ffhw.h"
+#include "hw/xbox/hle/shader/vsh_z.h"
 
 typedef struct Buf {
     char *p;
@@ -228,12 +229,14 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
     HleFfhwKey k;
     memcpy(&k, tokens, sizeof(k));
     char body[24576];
+    const bool zd = vk->zrev && !vk->wbuf && !vk->zfree;
     Buf b = { body, sizeof(body), 0, false };
     put(&b, "#define XF(v, b) vec4(dot((v), c[(b)]), dot((v), c[(b) + 1]), "
             "dot((v), c[(b) + 2]), dot((v), c[(b) + 3]))\n"
+            "%s"
             "  {\n"
             "    vec4 pos = v0, n4 = vec4(v2.xyz, 0.0), tPos;\n"
-            "    vec3 tN;\n");
+            "    vec3 tN;\n", zd ? "  precise float zD;\n" : "");
     skinning(&b, &k);
     if (k.normalize) {
         put(&b, "    tN = normalize(tN);\n");
@@ -295,12 +298,20 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
     put(&b, "    vec4 sp = XF(%s, %u);\n"
             "    float aw = clamp(abs(sp.w), 5.421011e-20, 1.8446744e19);\n"
             "    float sw = sp.w < 0.0 ? -aw : aw;\n"
-            "    oPos = vec4(sp.xyz / sw + c[%u].xyz, sw);\n"
-            "  }\n"
-            "#undef XF\n",
+            "    oPos = vec4(sp.xyz / sw + c[%u].xyz, sw);\n",
         k.skin ? "tPos" : "pos", HLE_FFHW_C_COMPOSITE, HLE_FFHW_C_VPOFF);
+    if (zd) {                               /* the rows' difference (vsh_z.h) */
+        const char *p = k.skin ? "tPos" : "pos";
+        const unsigned z = HLE_FFHW_C_COMPOSITE + 2, w = z + 1, o = HLE_FFHW_C_VPOFF;
+        put(&b, HLE_VSHZ_K_GLSL("1.0", "c[%u].z"), o);
+        put(&b, "    zD = ((%s.x * zd(zk, c[%u].x, c[%u].x) + %s.y * zd(zk, c[%u].y, c[%u].y)) +\n"
+                "          %s.z * zd(zk, c[%u].z, c[%u].z)) + %s.w * zd(zk, c[%u].w, c[%u].w);\n",
+            p, w, z, p, w, z, p, w, z, p, w, z);
+    }
+    put(&b, "  }\n"
+            "#undef XF\n");
     if (b.overflow) {
         return 0;
     }
-    return hle_vsh_glsl_wrap(vk, body, k.fog != 0, buf, cap);
+    return hle_vsh_glsl_wrap(vk, body, k.fog != 0, zd, buf, cap);
 }

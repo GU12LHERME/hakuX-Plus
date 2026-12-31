@@ -110,11 +110,28 @@ static void test_two_sided(void)
     HT_CHECK(strstr(buf, "oB0 = v7;") != NULL && strstr(buf, "-tN") == NULL);
 }
 
+/* The depth from the far plane (vsh_z.h): the composite's z and w rows apart */
+static void test_zrev(void)
+{
+    HleFfhwKey k = { .magic = HLE_FFHW_MAGIC };
+    uint32_t tok[HLE_FFHW_SLOTS * 4] = { 0 };
+    memcpy(tok, &k, sizeof(k));
+    HleVshKey vk = { .in_mask = 1, .zrev = 1 };
+    HT_CHECK(hle_ffhw_glsl(tok, HLE_FFHW_SLOTS, &vk, buf, sizeof(buf)) > 0);
+    dump("ffhw_zrev");
+    HT_CHECK(strstr(buf, "zD = ((pos.x * zd(zk, c[3].x, c[2].x) + pos.y * zd(zk, c[3].y, c[2].y)) +") != NULL);
+    HT_CHECK(strstr(buf, "zD > w && zD < w + ze ? w : zD") != NULL);
+    vk.wbuf = 1;
+    HT_CHECK(hle_ffhw_glsl(tok, HLE_FFHW_SLOTS, &vk, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "zD") == NULL);
+}
+
 int main(void)
 {
     HT_RUN(test_unlit);
     HT_RUN(test_lit_skinned);
     HT_RUN(test_not_a_key);
     HT_RUN(test_two_sided);
+    HT_RUN(test_zrev);
     HT_DONE();
 }

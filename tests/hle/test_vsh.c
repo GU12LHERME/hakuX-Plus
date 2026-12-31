@@ -1,4 +1,5 @@
 #include "hw/xbox/hle/shader/vsh.h"
+#include "hw/xbox/hle/shader/vsh_z.h"
 #include "hle_test.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,6 +121,56 @@ static void test_overflow(void)
     HT_CHECK(hle_vsh_glsl(&k_prog[0][0], NSLOTS, &k, buf, 512) == 0);
 }
 
+/* An instruction from its fields: MAC opcode mac of a, b, c and ILU opcode ilu
+ * of c; the sources: type (1 R, 2 V, 3 C) << 8 | temporary, the four swizzle
+ * components. out: oPos's mask from the MAC, r: R1's from the ILU. */
+enum { XXXX = 0x00, WWWW = 0xFF, XYZW = 0x1B };
+static void op(uint32_t *t, unsigned mac, unsigned ilu, unsigned cst, unsigned v, unsigned a, unsigned as,
+               unsigned b, unsigned bs, unsigned c, unsigned cs, unsigned out, unsigned r)
+{
+    t[0] = 0;
+    t[1] = ilu << 25 | mac << 21 | cst << 13 | v << 9 | as;
+    t[2] = (a & 15) << 28 | (a >> 8) << 26 | bs << 17 | (b & 15) << 13 | (b >> 8) << 11 | cs << 2 | (c & 15) >> 2;
+    t[3] = (c & 3u) << 30 | (c >> 8) << 28 | 7u << 20 | r << 16 | out << 12 | 1u << 11;
+}
+
+/* The depth from the far plane (vsh_z.h): m4x4 oPos, v0, c[96] and D3D's
+ * viewport after it, as the XDK assembles them */
+static void test_zrev(void)
+{
+    uint32_t t[7][4];
+    const unsigned V = 0x200, C = 0x300, R12 = 0x10C, R1 = 0x101;
+    for (unsigned i = 0; i < 4; i++) {
+        op(t[i], 7, 0, 96 + i, 0, V, XYZW, C, XYZW, 0, 0, 8 >> i, 0);           /* DP4 */
+    }
+    op(t[4], 2, 3, 58, 0, R12, XYZW, C, XYZW, R12, WWWW, 14, 8);                /* MUL + RCC R1.x, R12.w */
+    op(t[5], 4, 0, 59, 0, R12, XYZW, R1, XXXX, C, XYZW, 14, 0);                 /* MAD */
+    t[5][3] |= 1;
+    HleVshZ z;
+    HT_CHECK(hle_vsh_z(&t[0][0], 6, &z));
+    HT_CHECK(z.ncap == 0 && z.narl == 0);
+    HT_CHECK(!strcmp(z.scale, "c[58].z") && !strcmp(z.offset, "c[59].z"));
+    HT_CHECK(!strcmp(z.expr, "((((v0.x * zd(zk, c[99].x, c[98].x)) + (v0.y * zd(zk, c[99].y, c[98].y))) + "
+                             "(v0.z * zd(zk, c[99].z, c[98].z))) + (v0.w * zd(zk, c[99].w, c[98].w)))"));
+    HleVshKey k = { .in_mask = 1, .zrev = 1 };
+    HT_CHECK(hle_vsh_glsl(&t[0][0], 6, &k, buf, sizeof(buf)) > 0);
+    dump("vsh_zrev");
+    HT_CHECK(strstr(buf, "float zd(vec3 k") != NULL);
+    HT_CHECK(strstr(buf, "precise float zD = ((((v0.x") != NULL);
+    HT_CHECK(strstr(buf, "(16777215.0 - oPos.z)") != NULL);
+    k.zrev = 0;
+    HT_CHECK(hle_vsh_glsl(&t[0][0], 6, &k, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "zD") == NULL && strstr(buf, "zd(") == NULL && strstr(buf, "16777215.0 -") == NULL);
+    /* a w that isn't the one z was divided by: the depth the program left */
+    t[5][3] &= ~1u;
+    op(t[6], 1, 0, 60, 0, C, XYZW, 0, 0, 0, 0, 1, 0);                           /* MOV oPos.w, c[60].w */
+    t[6][3] |= 1;
+    HT_CHECK(!hle_vsh_z(&t[0][0], 7, &z));
+    k.zrev = 1;
+    HT_CHECK(hle_vsh_glsl(&t[0][0], 7, &k, buf, sizeof(buf)) > 0);
+    HT_CHECK(strstr(buf, "zD") == NULL && strstr(buf, "(16777215.0 - oPos.z)") != NULL);
+}
+
 int main(void)
 {
     HT_RUN(test_program);
@@ -128,5 +179,6 @@ int main(void)
     HT_RUN(test_stops_at_final);
     HT_RUN(test_unwritten_fog);
     HT_RUN(test_overflow);
+    HT_RUN(test_zrev);
     HT_DONE();
 }

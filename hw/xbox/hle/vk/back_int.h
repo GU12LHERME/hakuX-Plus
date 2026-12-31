@@ -8,6 +8,7 @@
 #include "hw/xbox/hle/vk/vkdev.h"
 #include "hw/xbox/hle/vk/back.h"
 #include "hw/xbox/hle/front/cmd.h"
+#include "hw/xbox/hle/tex/xdk.h"
 
 /* timeline.c */
 int hle_tl_init(void (*on_complete)(uint64_t completed));
@@ -71,6 +72,30 @@ typedef struct HleVkSurf {
      * draw targeted it and the one before (swap count + 1, 0: never) */
     uint64_t drawn_cur, drawn_prev;
 } HleVkSurf;
+
+/*
+ * hakuX Plus: a 24-bit depth buffer (D24S8) holds how far a point is from
+ * the far plane, 2^24 - 1 less the NV2A's depth, and every test of it is the
+ * other way round. The console's depth of anything but the nearest things is
+ * next to its maximum, and a GPU works on it in float, where the numbers next
+ * to 1.0 are a whole step apart: the vertex's z times w and over w again, and
+ * the interpolation across the triangle, each rounded it by a step or two,
+ * and surfaces that lie close together far away showed through each other in
+ * dots and stripes that changed as the camera moved. Next to 0 a float has
+ * digits to spare. The vertex programs give it as precisely (shader/vsh_z.h).
+ * What reads the buffer's numbers turns them back: the shadow compares
+ * (psh.c), the depth read as colour and written from it (zread.c).
+ */
+static inline bool hle_surf_zrev(const HleVkSurf *s)
+{
+    return g_hvk.caps.zrev && (s->d.xfmt == HLE_XFMT_D24S8 || s->d.xfmt == HLE_XFMT_LIN_D24S8);
+}
+
+/* The depth z (0 near .. 1 far) as surface s holds it. */
+static inline float hle_surf_depth(const HleVkSurf *s, float z)
+{
+    return hle_surf_zrev(s) ? (float)((16777215 - lround((double)z * 16777215.0)) / 16777215.0) : z;
+}
 
 /* A pass or copy may write s: its wgen changes (zread.c converts again). */
 void hle_surf_written(HleVkSurf *s);

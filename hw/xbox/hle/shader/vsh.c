@@ -18,6 +18,7 @@
 #include <string.h>
 #include "hw/xbox/hle/shader/ff.h"
 #include "hw/xbox/hle/shader/vsh.h"
+#include "hw/xbox/hle/shader/vsh_z.h"
 #include "hw/xbox/hle/shader/glsl_prune.h"
 #include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_disassembler.h"
 
@@ -226,7 +227,7 @@ static void head(Buf *bp, const HleVshKey *k)
     if (k->wbuf) {      /* W-buffering: perspective-correct w for the depth */
         put(&b, "layout(location = 9) out float vW;\n");
     }
-    put(&b, "%s", k_lib);
+    put(&b, "%s%s", k_lib, k->zrev ? HLE_VSHZ_LIB_GLSL : "");
     put(&b, "void main() {\n");
     for (unsigned i = 0; i < 16; i++) {
         if (k->in_mask & (1u << i) && (k->cmp_mask >> i) & 1) {
@@ -258,15 +259,23 @@ static void head(Buf *bp, const HleVshKey *k)
     *bp = b;
 }
 
-static void tail(Buf *b, const HleVshKey *k, bool fogw);
+static void tail(Buf *b, const HleVshKey *k, bool fogw, bool zd);
 
-static const char *const k_helpers[] = { "lit4", "log4", "exp4", "rsq4", "rcc4", "rcp4", "dst4", "mulz", NULL };
+static const char *const k_helpers[] = { "lit4", "log4", "exp4", "rsq4", "rcc4", "rcp4", "dst4", "mulz", "zd", NULL };
 
 size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
                     char *buf, size_t cap)
 {
     Buf b = { buf, cap, 0, false };
     head(&b, k);
+    HleVshZ z;
+    const bool zd = k->zrev && !k->wbuf && !k->zfree && hle_vsh_z(tokens, nslots, &z);
+    for (unsigned i = 0; zd && i < z.ncap; i++) {
+        put(&b, "  float zc%u = 0.0;\n", i);
+    }
+    for (unsigned i = 0; zd && i < z.narl; i++) {
+        put(&b, "  int za%u = 0;\n", i);
+    }
     bool final = false, fogw = false;
     for (unsigned s = 0; s < nslots && s < HLE_VSH_MAX_SLOTS && !final; s++) {
         Nv2aVshStep st;
@@ -290,33 +299,48 @@ size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
             op_expr(&b, &st.ilu);
             put(&b, ";\n");
         }
+        for (unsigned i = 0; zd && i < z.ncap; i++) {
+            if (z.cap[i].slot == s) {
+                put(&b, "    zc%u = %c.%c;\n", i, z.cap[i].ilu ? 'i' : 'm', k_sw[z.cap[i].comp]);
+            }
+        }
         for (unsigned o = 0; mac && o < 2; o++) {
             out_write(&b, &st.mac.outputs[o], "m", &fogw);
         }
         for (unsigned o = 0; ilu && o < 2; o++) {
             out_write(&b, &st.ilu.outputs[o], "i", &fogw);
         }
+        for (unsigned i = 0; zd && i < z.narl; i++) {
+            if (z.arl[i] == s) {
+                put(&b, "    za%u = A0;\n", i);
+            }
+        }
         put(&b, "  }\n");
     }
     if (!final) {
         return 0;
     }
-    tail(&b, k, fogw);
+    if (zd) {
+        put(&b, HLE_VSHZ_K_GLSL("%s", "%s"), z.scale, z.offset);
+        put(&b, "  precise float zD = %s;\n", z.expr);
+    }
+    tail(&b, k, fogw, zd);
     return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
-size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, char *buf, size_t cap)
+size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, bool zd, char *buf, size_t cap)
 {
     Buf b = { buf, cap, 0, false };
     head(&b, k);
     put(&b, "%s", body);
-    tail(&b, k, fogw);
+    tail(&b, k, fogw, zd);
     return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
 /* main's end: the outputs from the registers, oPos (screen space) to clip
- * space. fogw: oFog was written. */
-static void tail(Buf *bp, const HleVshKey *k, bool fogw)
+ * space. fogw: oFog was written. zd: zD is the depth from the far plane times
+ * oPos.w (vsh_z.h). */
+static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd)
 {
     Buf b = *bp;
     /* specular off (NV2A SPECULAR_ENABLE clear): the pixel stage sees
@@ -361,9 +385,23 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
      * must not clip the primitive (Forza's sky dome past the far plane, its
      * minimap at z far below 0), so the clip z only keeps w >= 0. */
     if (!k->wbuf && !k->zfree) {
-        put(&b, HLE_ZNORM_GLSL("oPos.z", "zN"));
+        if (k->zrev) {
+            /* the buffer holds the distance to the far plane (draw.c zrev) */
+            put(&b, HLE_ZNORM_GLSL("(16777215.0 - oPos.z)", "zN"));
+        } else {
+            put(&b, HLE_ZNORM_GLSL("oPos.z", "zN"));
+        }
     }
     put(&b, "  gl_Position = vec4(ndc * w, %s, w);\n", k->wbuf || k->zfree ? "0.0" : "zN * w");
+    if (zd) {
+        /* oPos.w as the program left it: else its 1 / w was another. A
+         * vertex on the near or the far plane stays on it: rounded a few
+         * steps past, it would be clipped */
+        put(&b, "  if (w == oPos.w && abs(zD) < 1.0e30) {\n"
+                "    float ze = 4.0 / 16777216.0 * w;\n"
+                "    gl_Position.z = zD < 0.0 && zD > -ze ? 0.0 : zD > w && zD < w + ze ? w : zD;\n"
+                "  }\n");
+    }
     if (k->zclamp && g_hle_glsl_zclamp) {
         put(&b, HLE_ZCLAMP_GLSL);
     }

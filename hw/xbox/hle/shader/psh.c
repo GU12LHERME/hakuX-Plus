@@ -246,6 +246,7 @@ static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d
     static const char *const k_op[8] = { "", "lessThan", "equal", "lessThanEqual", "greaterThan",
                                          "notEqual", "greaterThanEqual", "" };
     unsigned func = (k->shadow >> 4) & 7, fmt = (k->shadow_fmt >> (2 * s)) & 3;
+    const bool rev = (k->shadow_rev >> s) & 1;
     if (func == 0 || func == 7) {
         put(b, "  vec4 t%u = vec4(%s);\n", s, func ? "1.0" : "0.0");
         return;
@@ -259,13 +260,13 @@ static void shadow_sample(Buf *b, const HlePshKey *k, unsigned s, bool project3d
            /* a scaled surface's texel coordinates: sz / the resolution scale */
            "      uv /= sz / ((pc.flags & (256u << %uu)) != 0u ? float(pc.flags >> 24) : 1.0);\n"
            "    float m = %s, r = %s;\n"
-           "    vec4 d = %s(textureGather(sampler2D(uTex2D[nonuniformEXT(ti)], "
+           "    vec4 d = %s%s(textureGather(sampler2D(uTex2D[nonuniformEXT(ti)], "
            "uSmp[nonuniformEXT(si)]), uv) * m);\n"
            "    vec4 p = vec4(%s(d, vec4(r)));\n"
            "    vec2 f = fract(uv * sz - 0.5);\n"
            "    t%u = vec4(mix(mix(p.w, p.z, f.x), mix(p.x, p.y, f.x), f.y));\n",
         /* (the integer formats' as integers: an EQUAL that rounding missed) */
-        s, s, s, s, s, s, k_max[fmt], r, fmt == 1 || fmt == 2 ? "round" : "", k_op[func], s);
+        s, s, s, s, s, s, k_max[fmt], r, rev ? "m - " : "", fmt == 1 || fmt == 2 ? "round" : "", k_op[func], s);
     if (k->debug == 17) {               /* debug view 17: stored depth, r, result */
         put(b, "    shdbg = vec4(d.x / m, r / m, t%u.x, 1.0);\n", s);
     }
@@ -626,6 +627,10 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
                 s, s, s, m);
             break;
         }
+        if (((k->shadow_rev >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
+            m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
+            put(&b, "  t%u.x = 1.0 - t%u.x;\n", s, s);
+        }
         if (((k->halves >> s) & 1) && m != HLE_PST_NONE && m != HLE_PST_PASSTHRU &&
             m != HLE_PST_CLIPPLANE && m != HLE_PST_DOTPRODUCT) {
             put(&b, "  t%u = halves(t%u.rg, %s);\n", s, s, (k->halves >> (s + 4)) & 1 ? "32767.0" : "65535.0");
@@ -690,7 +695,7 @@ size_t hle_psh_glsl(const HlePshKey *k, char *buf, size_t cap, unsigned *unsuppo
         "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n"
         "    oColor = vec4(r & 255) / 255.0; }\n", "oColor", k->sblend == 1 ? "+" : "-");
     }
-    put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL : "");
+    put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL(k->wbuf) : "");
     if (unsupported) {
         *unsupported = unsup;
     }

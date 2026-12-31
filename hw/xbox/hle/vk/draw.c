@@ -1246,6 +1246,13 @@ static unsigned shadow_fmt(uint32_t id)
     }
 }
 
+/* ... and that surface holds the distances to the far plane */
+static bool shadow_rev(uint32_t id)
+{
+    const HleVkSurf *s = id && !tex_find(id) ? hle_surf_get(id) : NULL;
+    return s && s->img && !(s->aspect & VK_IMAGE_ASPECT_COLOR_BIT) && hle_surf_zrev(s);
+}
+
 /* The draw blends with a signed equation the shader does (sblend): 1
  * ADDSIGNED, 2 REVSUBTRACTSIGNED; 0 none (or factors other than ONE / ONE,
  * drawn unsigned). */
@@ -1371,7 +1378,7 @@ unsigned hle_draw_zeq(const HleCmdDraw *c, uint32_t ds_id)
     }
     switch (ds->fmt) {
     case VK_FORMAT_D24_UNORM_S8_UINT: case VK_FORMAT_X8_D24_UNORM_PACK32:
-        return HLE_FB_ZEQ24;
+        return hle_surf_zrev(ds) ? HLE_FB_ZEQ : HLE_FB_ZEQ24;
     case VK_FORMAT_D16_UNORM: case VK_FORMAT_D16_UNORM_S8_UINT:
         return HLE_FB_ZEQ16;
     default:
@@ -3723,6 +3730,7 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
             if (sf) {
                 k.pk.shadow |= 1u << st;
                 k.pk.shadow_fmt |= (sf & 3) << (2 * st);
+                k.pk.shadow_rev |= shadow_rev(c->tex[st]) << st;
             }
         }
         for (unsigned st = 0; st < 4; st++) {
@@ -4015,18 +4023,21 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
      * them instead of clipping the primitive (MechAssault 2's sky, drawn past
      * the far plane, was black): the rasterizer's depth clamp */
     bool zclamp = ds && s->rs[RS_ZENABLE] != 0 && s->zclamp;
+    const bool zrev = ds && hle_surf_zrev(ds);
     if (prog) {
         k.vk.wbuf = wbuf;
         k.vk.zfree = !ds || s->rs[RS_ZENABLE] == 0;
         k.vk.zclamp = zclamp;
+        k.vk.zrev = zrev && !wbuf && !k.vk.zfree;
     } else {
         k.vs.wbuf = wbuf;
         k.vs.zclamp = zclamp;
+        k.vs.zrev = zrev && !wbuf;
     }
     if (s->psh) {
-        k.pk.wbuf = wbuf;
+        k.pk.wbuf = wbuf ? 1 + zrev : 0;
     } else {
-        k.ps.wbuf = wbuf;
+        k.ps.wbuf = wbuf ? 1 + zrev : 0;
     }
     /* Polygon offset (decals over coplanar surfaces): NV2A adds the offset in
      * depth-buffer units and the slope factor times the polygon's depth slope,
@@ -4086,6 +4097,10 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
         memcpy(&pc.psc[19], bias ? &zslope : &(float){ 0.0f }, 4);
         bias = false;
     }
+    if (zrev) {
+        zofs = -zofs;
+        zslope = -zslope;
+    }
     if (!g_hvk.caps.vids) {
         vi_key(&k.vi, c, k.vs.fvf, cur_diffuse, ad, na);
     }
@@ -4106,6 +4121,10 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
                 zopv = g_probe.zop - 1;
             }
         }
+    }
+    if (zrev) {                         /* less and greater change places */
+        static const uint8_t k_rev[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
+        zopv = k_rev[zopv & 7];
     }
     const bool stn = ds && s->rs[RS_STENCILENABLE] && (ds->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) &&
                      !(dbgf & 1);
@@ -4195,8 +4214,8 @@ void hle_draw_cmd_draw(const HleCmdDraw *c, VkCommandBuffer cb, uint32_t rt_id, 
     }
     VkViewport v = { 0, (float)sh, (float)sw, -(float)sh, 0.0f, 1.0f };
     if (!prog && !rhw && !full) {
-        v.minDepth = vpc->minz;
-        v.maxDepth = vpc->maxz;
+        v.minDepth = zrev ? 1.0f - vpc->maxz : vpc->minz;
+        v.maxDepth = zrev ? 1.0f - vpc->minz : vpc->maxz;
     }
     if (!g_rec.valid || memcmp(&g_rec.vp, &v, sizeof(v))) {
         g_rec.vp = v;

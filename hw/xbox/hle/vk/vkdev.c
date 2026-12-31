@@ -177,12 +177,18 @@ static void caps_override(HleCaps *c)
         { "fbfetch", offsetof(HleCaps, fbfetch) },   { "vk13", offsetof(HleCaps, vk13) },
         { "dynrender", offsetof(HleCaps, dyn_render) }, { "sync2", offsetof(HleCaps, sync2) },
         { "eds1", offsetof(HleCaps, eds1) },         { "eds2", offsetof(HleCaps, eds2) },
+        { "zrev", offsetof(HleCaps, zrev) },
     };
     for (char *save = NULL, *t = strtok_r(v, ", ", &save); t; t = strtok_r(NULL, ", ", &save)) {
         const char *name = *t == '-' ? t + 1 : t;
         size_t i = 0;
         while (i < ARRAY_SIZE(k_caps) && strcmp(name, k_caps[i].name)) {
             i++;
+        }
+        if (!strcmp(t, "+zrev")) {      /* on where D24S8 isn't: to test it */
+            c->zrev = true;
+            hle_log("hakuX-hle-back", "caps: zrev on (debug)");
+            continue;
         }
         if (*t != '-' || i == ARRAY_SIZE(k_caps)) {
             hle_log("hakuX-hle-back", "caps: \"%s\" ignored (\"-name\" turns one off)", t);
@@ -501,6 +507,9 @@ int hle_vk_init(void)
         vkGetPhysicalDeviceFormatProperties(v->phys, VK_FORMAT_D32_SFLOAT_S8_UINT, &fp);
         c->d24s8 = (dp.optimalTilingFeatures & ds) == ds &&
                    ((dp.optimalTilingFeatures & lin) == lin || (fp.optimalTilingFeatures & lin) != lin);
+        /* in 24-bit steps alone: a float's near 0 are far finer than the
+         * NV2A's, and what ties there would not here */
+        c->zrev = c->d24s8;
     }
     c->bda = v13 ? q12.bufferDeviceAddress : e_bda && q_bda.bufferDeviceAddress;
     c->ahb = e_ahb;

@@ -47,6 +47,9 @@ static const char k_fs[] =
      * its copied scene depth, then failed wherever the scene was empty) */
     "  uint d = min(uint(clamp(texelFetch(zt, q, 0).r, 0.0, 1.0) * 16777215.0 + 0.5),\n"
     "               16777215u);\n"
+    "#ifdef ZREV\n"
+    "  d = 16777215u - d;\n"
+    "#endif\n"
     "  uint w = d << 8 | (texelFetch(st, q, 0).r & 0xFFu);\n"
     "  if (halves) {\n"
     "    uint h = pc.map.y > 1u || ((uint(p.x) / max(pc.map.y, 1u)) & 1u) != 0u ? w >> 16\n"
@@ -67,6 +70,9 @@ static const char k_fs_zw[] =
     "void main() {\n"
     "  uvec4 b = uvec4(clamp(texelFetch(ct, ivec2(gl_FragCoord.xy), 0), 0.0, 1.0) * 255.0 + 0.5);\n"
     "  uint d = b.a << 16 | b.r << 8 | b.g;\n"
+    "#ifdef ZREV\n"
+    "  d = 16777215u - d;\n"
+    "#endif\n"
     "  gl_FragDepth = float(d) / 16777215.0;\n"
     "}\n";
 
@@ -97,6 +103,12 @@ static struct {
 static VkShaderModule module(HleShaderStage st, const char *src)
 {
     size_t n = 0;
+    static const char k_v[] = "#version 450\n";
+    g_autofree char *rev = NULL;
+    if (g_hvk.caps.zrev) {              /* back_int.h hle_surf_zrev: D24S8 is all these take */
+        rev = g_strdup_printf("%s#define ZREV\n%s", k_v, src + sizeof(k_v) - 1);
+        src = rev;
+    }
     uint32_t *spv = hle_glsl_compile(st, src, &n);
     if (!spv) {
         return VK_NULL_HANDLE;

@@ -81,6 +81,7 @@ typedef struct HleFfVsKey {
                                          as two 16-bit halves (a declaration's) */
     uint8_t zclamp;                   /* depth clamped, not clipped (the pipeline's: in
                                          the padding, as HleVshKey's) */
+    uint8_t zrev;                     /* HleVshKey's */
 } HleFfVsKey;
 
 /* The FF uniform block (set 1, binding 0: the dynamic window the vertex
@@ -139,7 +140,8 @@ typedef struct HleFfPsKey {
                                          (texture stage 3, see HLE_FF_SPRITE_STAGE)
                                          samples at the point's coordinates */
     uint8_t out_bgra;                 /* 8-bit (B8) target: it stores blue */
-    uint8_t wbuf;                     /* W-buffering: depth = vW (HLE_WBUF_*_GLSL) */
+    uint8_t wbuf;                     /* W-buffering: depth = vW (HLE_WBUF_*_GLSL); 2: into
+                                         a buffer of distances to the far plane (zrev) */
     uint8_t sblend;                   /* the NV2A's signed blend equations, ONE / ONE (the
                                          fixed-function blend is off): the output and
                                          the target's pixel (uFb, set 2) as two's-
@@ -290,13 +292,15 @@ static inline const char *hle_push_glsl(void)
     "      max(abs(dFdx(vW)), abs(dFdy(vW)));\n" \
     HLE_ZNORM_GLSL("wRaw", "wN") \
     "  float wDepth = clamp(wN, 0.0, 1.0);\n"
-#define HLE_WBUF_STORE_GLSL "  gl_FragDepth = wDepth;\n"
+#define HLE_WBUF_STORE_GLSL(wbuf) \
+    ((wbuf) == 2 ? "  gl_FragDepth = 1.0 - wDepth;\n" : "  gl_FragDepth = wDepth;\n")
 
 /* EQUAL depth passes that do not write (vk/draw.c eq_tol) test LESSEQUAL a
  * step toward the eye, which passes everything in front of the stored depth
  * too: these shaders discard what is more than a few steps in front of it,
  * read as an input attachment (set 2, binding 1). Bits of the keys' fbfetch,
- * by the depth buffer's step: D24, D16. The declaration's input attachment
+ * by the depth buffer's step: D24, D16 (both: a D24 of distances to the far
+ * plane, zrev). The declaration's input attachment
  * index (HLE_IA_DEPTH) is stripped from the SPIR-V (glsl_compile.c): one
  * without an index reads the depth attachment (local read's default map). */
 #define HLE_FB_ZEQ24 0x20u
@@ -307,7 +311,9 @@ static inline const char *hle_push_glsl(void)
     "layout(input_attachment_index = 7, set = 2, binding = 1) uniform subpassInput uZ;\n"
 /* after the alpha test (the derivatives' neighbours are still running) */
 #define HLE_ZEQ_TEST_GLSL(fb) \
-    (((fb) & HLE_FB_ZEQ16) ? \
+    (((fb) & HLE_FB_ZEQ) == HLE_FB_ZEQ ? \
+     "  if (gl_FragCoord.z > subpassLoad(uZ).r + 4.0 / 16777215.0) discard;\n" : \
+     ((fb) & HLE_FB_ZEQ16) ? \
      "  if (gl_FragCoord.z < subpassLoad(uZ).r - 2.0 / 65535.0) discard;\n" : \
      "  if (gl_FragCoord.z < subpassLoad(uZ).r - 4.0 / 16777215.0) discard;\n")
 

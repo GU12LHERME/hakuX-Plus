@@ -325,6 +325,9 @@ size_t hle_ff_vs_glsl(const HleFfVsKey *k, char *buf, size_t cap)
                 "      s = q * c.w; }\n"
                 "    gl_Position = vec4(s * pc.vp + vec2(-1.0, 1.0) * c.w, c.z, c.w); }\n");
     }
+    if (k->zrev) {
+        put(&b, "  gl_Position.z = gl_Position.w - gl_Position.z;\n");
+    }
     if (k->zclamp && g_hle_glsl_zclamp) {
         put(&b, HLE_ZCLAMP_GLSL);
     }
@@ -600,6 +603,6 @@ size_t hle_ff_ps_glsl(const HleFfPsKey *k, char *buf, size_t cap)
         "    ivec4 r = clamp(dv %s sv, ivec4(-128), ivec4(127));\n"
         "    oColor = vec4(r & 255) / 255.0; }\n", "oColor", k->sblend == 1 ? "+" : "-");
     }
-    put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL : "");
+    put(&b, "%s}\n", k->wbuf ? HLE_WBUF_STORE_GLSL(k->wbuf) : "");
     return b.overflow ? 0 : b.len;
 }

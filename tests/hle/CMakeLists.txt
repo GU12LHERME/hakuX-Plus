@@ -31,6 +31,7 @@ set(HLE_PURE_SOURCES
   ${REPO_ROOT}/hw/xbox/hle/shader/ff_gen.c
   ${REPO_ROOT}/hw/xbox/hle/shader/ffhw.c
   ${REPO_ROOT}/hw/xbox/hle/shader/vsh.c
+  ${REPO_ROOT}/hw/xbox/hle/shader/vsh_z.c
   ${REPO_ROOT}/hw/xbox/hle/shader/psh.c
   ${REPO_ROOT}/hw/xbox/hle/pb/pusher.c
   ${REPO_ROOT}/native/core/cheats.c

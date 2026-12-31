@@ -608,7 +608,7 @@ static bool open_pass(bool lrz_off)
                 .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = ds->view,
                 .imageLayout = ds->layout, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
                 .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-                .clearValue.depthStencil.depth = g_back.pend_z };
+                .clearValue.depthStencil.depth = hle_surf_depth(ds, g_back.pend_z) };
             VkRenderingInfo zi = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                                    .renderArea = { { 0, 0 }, { 1, 1 } }, .layerCount = 1,
                                    .pDepthAttachment = &za };
@@ -624,7 +624,7 @@ static bool open_pass(bool lrz_off)
         da.loadOp = (pf & HLE_CLEAR_ZBUFFER) ? VK_ATTACHMENT_LOAD_OP_CLEAR
                                              : VK_ATTACHMENT_LOAD_OP_LOAD;
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        da.clearValue.depthStencil.depth = g_back.pend_z;
+        da.clearValue.depthStencil.depth = hle_surf_depth(ds, g_back.pend_z);
         da.clearValue.depthStencil.stencil = g_back.pend_s;
         sa = da;
         sa.loadOp = (pf & HLE_CLEAR_STENCIL) ? VK_ATTACHMENT_LOAD_OP_CLEAR
@@ -648,7 +648,7 @@ static bool open_pass(bool lrz_off)
     T.vkCmdBeginRendering(cb, &ri);
     if (in_pass_clear) {
         VkClearAttachment za = { .aspectMask = in_pass_clear,
-                                 .clearValue.depthStencil = { g_back.pend_z, g_back.pend_s } };
+                                 .clearValue.depthStencil = { hle_surf_depth(ds, g_back.pend_z), g_back.pend_s } };
         VkClearRect zr = { .rect = ri.renderArea, .baseArrayLayer = 0, .layerCount = 1 };
         T.vkCmdClearAttachments(cb, 1, &za, 1, &zr);
     }
@@ -1645,7 +1645,7 @@ static void cmd_clear(const HleCmdClear *c)
         at[na] = (VkClearAttachment){ 0 };
         at[na].aspectMask = ((flags & HLE_CLEAR_ZBUFFER) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
                             ((flags & HLE_CLEAR_STENCIL) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
-        at[na].clearValue.depthStencil.depth = c->z;
+        at[na].clearValue.depthStencil.depth = hle_surf_depth(ds, c->z);
         at[na].clearValue.depthStencil.stencil = c->stencil;
         na++;
     }
@@ -2180,7 +2180,7 @@ static void cmd_copy(const HleCmdCopy *c)
                       so->layout == VK_IMAGE_LAYOUT_UNDEFINED ? "source never rendered" :
                       s->img == d->img ? "same image" :
                       s->aspect != d->aspect ? "depth and colour" :
-                      s->fmt != d->fmt && !(s->aspect & VK_IMAGE_ASPECT_COLOR_BIT) ?
+                      (s->fmt != d->fmt || hle_surf_zrev(s) != hle_surf_zrev(d)) && !(s->aspect & VK_IMAGE_ASPECT_COLOR_BIT) ?
                       "depth formats differ" : NULL;
     if (why) {
         if (g_back.st.copy_skips++ < 8) {
