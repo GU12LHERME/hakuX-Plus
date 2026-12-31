@@ -297,6 +297,7 @@ static unsigned sign_comps(uint32_t fmt)
     case HLE_XFMT_R5G6B5: case HLE_XFMT_LIN_R5G6B5: case HLE_XFMT_R6G5B5: case HLE_XFMT_LIN_R6G5B5:
     case HLE_XFMT_L8: case HLE_XFMT_LIN_L8: case HLE_XFMT_A8: case HLE_XFMT_LIN_A8:
     case HLE_XFMT_L16: case HLE_XFMT_LIN_L16:
+    case HLE_XFMT_P8: case HLE_XFMT_DXT1: case HLE_XFMT_DXT3: case HLE_XFMT_DXT5:   /* (decoded first) */
         return 15;
     default:
         return 0;
@@ -310,7 +311,8 @@ static unsigned sign_comps(uint32_t fmt)
  * it is converted to four channels. */
 static bool border_swizzled(uint32_t fmt)
 {
-    return sign_comps(fmt) && fmt != HLE_XFMT_A8R8G8B8 && fmt != HLE_XFMT_LIN_A8R8G8B8 &&
+    return sign_comps(fmt) && fmt != HLE_XFMT_P8 && !(hle_fmt_info(fmt)->flags & HLE_FI_DXT) &&
+           fmt != HLE_XFMT_A8R8G8B8 && fmt != HLE_XFMT_LIN_A8R8G8B8 &&
            fmt != HLE_XFMT_A8B8G8R8 && fmt != HLE_XFMT_LIN_A8B8G8R8 &&
            fmt != HLE_XFMT_A1R5G5B5 && fmt != HLE_XFMT_LIN_A1R5G5B5 &&
            fmt != HLE_XFMT_A4R4G4B4 && fmt != HLE_XFMT_LIN_A4R4G4B4;
@@ -503,6 +505,7 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
     /* its raw texels first, then as sign_expand or depth_expand make them */
     const bool depthf = fi->flags & HLE_FI_DEPTH, signedf = !depthf && ((signs & sign_comps(d.fmt)) ||
                                                                    (signs & HLE_TEX_BORDER && border_swizzled(d.fmt)));
+    const bool dec = signedf && (p8 || (fi->flags & HLE_FI_DXT));       /* to A8R8G8B8, then those texels' signs */
     if (depthf || signedf) {
         oxfmt = (signedf ? HLE_XFMT_X_SIGNED : fi->bpp == 32 ? (d.fmt & 1 ? HLE_XFMT_X_F24 : HLE_XFMT_X_D24)
                                                              : (d.fmt & 1 ? HLE_XFMT_X_F16 : HLE_XFMT_X_D16)) |
@@ -543,18 +546,18 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
             uint32_t orow = row;
             g_autofree uint8_t *t16 = NULL;
             if (x4444 || x655 || depthf || signedf) {
-                orow = w * (fi->bpp / 8);
+                orow = dec ? w * 4 : w * (fi->bpp / 8);
                 out = t16 = g_malloc((size_t)orow * h * dd);
             }
-            if (dxtd && !vol) {
-                dxt_volume(d.fmt, s, w, h, 1, (uint32_t *)(dst + pos));
+            if ((dxtd || (dec && !p8)) && !vol) {
+                dxt_volume(d.fmt, s, w, h, 1, (uint32_t *)out);
             } else if (vol) {
                 if (dxtd) {
-                    dxt_volume(d.fmt, s, w, h, dd, (uint32_t *)(dst + pos));
+                    dxt_volume(d.fmt, s, w, h, dd, (uint32_t *)out);
                 } else if (p8) {
                     g_autofree uint8_t *idx = g_malloc((size_t)w * h * dd);
                     hle_xg_unswizzle_box(s, w, h, dd, NULL, idx, w, w * h, 0, 0, 0, 1);
-                    uint32_t *o32 = (uint32_t *)(dst + pos);
+                    uint32_t *o32 = (uint32_t *)out;
                     for (uint32_t i = 0; i < w * h * dd; i++) {
                         o32[i] = pal[idx[i]];
                     }
@@ -563,7 +566,7 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                                          fi->bpp / 8);
                 }
             } else if (p8) {
-                hle_xg_unswizzle_rect_p8(s, sw, sh, &img, pal, dst + pos, row, 0, 0);
+                hle_xg_unswizzle_rect_p8(s, sw, sh, &img, pal, out, orow, 0, 0);
             } else if (fi->flags & HLE_FI_SWZ) {
                 hle_xg_unswizzle_rect(s, sw, sh, &img, out, orow, 0, 0, fi->bpp / 8);
             } else if (fi->flags & HLE_FI_DXT) {
@@ -581,7 +584,7 @@ static bool tex_define(uint32_t id, const uint32_t h5[5], const HleResDesc *dp,
                 memcpy(out + 2 * i, &v, 2);
             }
             if (signedf) {
-                sign_expand(d.fmt, signs & sign_comps(d.fmt), t16, (size_t)w * h * dd, (uint16_t *)(dst + pos));
+                sign_expand(dec ? HLE_XFMT_A8R8G8B8 : d.fmt, signs & sign_comps(d.fmt), t16, (size_t)w * h * dd, (uint16_t *)(dst + pos));
             } else if (depthf) {
                 depth_expand(d.fmt, t16, (size_t)w * h * dd, (float *)(dst + pos));
             } else if (x655) {

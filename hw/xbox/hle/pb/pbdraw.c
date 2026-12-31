@@ -148,7 +148,7 @@ typedef struct PbObj {
  * defined again when its memory was written (checked once a frame) or its
  * palette changed. */
 typedef struct PbTex {
-    uint32_t key[4];                    /* offset, format, size, palette; id 0: free */
+    uint32_t key[5];                    /* offset, format, size, palette, signs; id 0: free */
     uint32_t id;
     uint32_t pa, bytes;                 /* the memory its texels came from */
     uint32_t pal_hash;
@@ -3307,9 +3307,9 @@ static uint32_t texture(unsigned s, bool *unset, bool *lin)
      * object than the same texels unsigned */
     const uint32_t adr = R(0x1B08 + b);
     const bool border = (adr & 0xF) == 4 || (adr >> 8 & 0xF) == 4 || (adr >> 16 & 0xF) == 4;
-    const unsigned signs = pal_reg || (fmt & 4) ? 0 : R(NV097_SET_TEXTURE_FILTER + b) >> 28 |
-                                                      (border ? HLE_TEX_BORDER : 0);
-    uint32_t key[4] = { off, fmt, size, pal_reg ? pal_reg : signs };
+    const unsigned signs = (fmt & 4) ? 0 : R(NV097_SET_TEXTURE_FILTER + b) >> 28 |
+                                           (border && !pal_reg ? HLE_TEX_BORDER : 0);
+    uint32_t key[5] = { off, fmt, size, pal_reg, signs };
     uint32_t h = hash32(key, sizeof(key)) % TEX_SLOTS;
     PbTex *t = &g_pd.tex[h];
     while (t->id && memcmp(t->key, key, sizeof(key))) {

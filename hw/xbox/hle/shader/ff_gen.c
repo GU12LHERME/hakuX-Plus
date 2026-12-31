@@ -203,7 +203,7 @@ size_t hle_ff_vs_glsl(const HleFfVsKey *k, char *buf, size_t cap)
                     "    ps *= f[%u].w * inversesqrt(max(f[%u].x + f[%u].y * d + "
                     "f[%u].z * d * d, 1e-12));\n", P, P + 1, P + 1, P + 1);
         }
-        put(&b, "    gl_PointSize = clamp(ps, f[%u].y, f[%u].z) * f[%u].w *\n"
+        put(&b, "    gl_PointSize = min(clamp(ps, f[%u].y, f[%u].z) * f[%u].w, 64.0) *\n"
                 "                   float(max((pc.flags >> 16) & 255u, 1u)); }\n", P, P, P + 1);
     }
     /* lighting (D3D8 fixed function) */

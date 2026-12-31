@@ -342,7 +342,8 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw)
     } else {
         put(&b, "  vFog = %s;\n", k->fog_table ? "carry.x" : "1.0");
     }
-    put(&b, "  gl_PointSize = max(carry.y > 0.0 ? carry.y : oPts.x, 1.0) * float(max((pc.flags >> 16) & 255u, 1u));\n"
+    put(&b, /* the console draws no point wider than 64 pixels */
+            "  gl_PointSize = clamp(carry.y > 0.0 ? carry.y : oPts.x, 1.0, 64.0) * float(max((pc.flags >> 16) & 255u, 1u));\n"
             /* screen space -> clip space (the NV2A rasterizer's subpixel
              * placement, ff.h) */
             "  float w = oPos.w;\n"
