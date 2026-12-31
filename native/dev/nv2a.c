@@ -47,6 +47,8 @@
 #define NV_PMC_BOOT_0       0x000000u
 #define NV_PMC_INTR_0       0x000100u
 #define NV_PMC_INTR_EN_0    0x000140u
+#define NV_PBUS_INTR_0      0x001100u
+#define NV_PFIFO_INTR_0     0x002100u
 #define NV_PFIFO_RUNOUT_STATUS 0x002400u
 #define NV_PFIFO_CACHE1_STATUS 0x003214u
 #define NV_PFIFO_CACHE1_DMA_PUSH 0x003220u
@@ -62,6 +64,7 @@
 #define NV_USER_DMA_PUT     0x800040u
 #define NV_USER_DMA_GET     0x800044u
 #define NV_USER_REF         0x800048u
+#define NV_PVIDEO_INTR      0x008100u
 #define NV_PVIDEO_BUFFER    0x008700u   /* bit 0: buffer 0 in use (the overlay shows it) */
 #define NV_PVIDEO_STOP      0x008704u
 #define NV_PTIMER_INTR_0    0x009100u
@@ -205,6 +208,42 @@ static void census_log(void)
 static bool fifo_empty(void)
 {
     return !g_pbmode || ld(NV_PFIFO_CACHE1_DMA_GET) == ld(NV_PFIFO_CACHE1_DMA_PUT);
+}
+
+/* hakuX Plus: the order the console's FIFO empties in, for code that looks at
+ * its parts one after another: the pusher (CACHE1_DMA_PUSH) stops first, then
+ * the cache runs dry (CACHE1_STATUS). Ours empties at once, so nxdk's
+ * pb_fifo_handler could see the pusher busy and then the cache empty, and
+ * waited for words that never came: a start in a thousand of its programs
+ * never drew. The cache stays "not empty" after a busy pusher was seen, until
+ * it is seen stopped or a few looks have passed. */
+#define PUSH_SEEN_LOOKS 4
+static int g_push_seen;                 /* looks left */
+
+static bool cache_empty(void)
+{
+    if (!fifo_empty()) {
+        return false;
+    }
+    const int n = __atomic_load_n(&g_push_seen, __ATOMIC_RELAXED);
+    if (n <= 0) {
+        return true;
+    }
+    __atomic_store_n(&g_push_seen, n - 1, __ATOMIC_RELAXED);
+    static unsigned s_logged;
+    if (n == PUSH_SEEN_LOOKS && s_logged++ < 8) {
+        nc_log("hakuX-native", "nv2a: the FIFO emptied between looks at its pusher and its cache");
+    }
+    return false;
+}
+
+static bool pusher_busy(void)
+{
+    const bool busy = !fifo_empty();
+    if (g_pbmode && (busy || __atomic_load_n(&g_push_seen, __ATOMIC_RELAXED))) {
+        __atomic_store_n(&g_push_seen, busy ? PUSH_SEEN_LOOKS : 0, __ATOMIC_RELAXED);
+    }
+    return busy;
 }
 
 /* ---- debug: the GPU event trace (host.h hle_host_gpu_trace) ---- */
@@ -420,10 +459,10 @@ static uint64_t nv2a_read_reg(uint32_t off, unsigned size)
         switch (word) {
         case NV_PFIFO_RUNOUT_STATUS:
         case NV_PFIFO_CACHE1_STATUS:
-            v = fifo_empty() ? PFIFO_LOW_MARK : 0;
+            v = cache_empty() ? PFIFO_LOW_MARK : 0;
             break;
         case NV_PFIFO_CACHE1_DMA_PUSH:
-            v = fifo_empty() ? ld(word) & ~PFIFO_DMA_BUSY : ld(word) | PFIFO_DMA_BUSY;
+            v = pusher_busy() ? ld(word) | PFIFO_DMA_BUSY : ld(word) & ~PFIFO_DMA_BUSY;
             break;
         case NV_USER_DMA_PUT:
         case NV_USER_DMA_GET:
@@ -582,6 +621,13 @@ static void nv2a_write(void *opaque, uint32_t off, uint64_t value, unsigned size
         hle_host_gpu_trace(HLE_GTR_PCRTC_CLR, (uint32_t)value);
         __atomic_fetch_and(reg(off), ~(uint32_t)value, __ATOMIC_ACQ_REL);
         update_irq();
+        return;
+    case NV_PBUS_INTR_0:
+    case NV_PFIFO_INTR_0:
+    case NV_PVIDEO_INTR:
+        /* written as memory, the 1s that clear them stayed pending: nxdk
+         * then took its FIFO for broken when it looked at it */
+        __atomic_fetch_and(reg(off), ~(uint32_t)value, __ATOMIC_ACQ_REL);
         return;
     case NV_PTIMER_INTR_0:
         __atomic_fetch_and(reg(off), ~(uint32_t)value, __ATOMIC_ACQ_REL);

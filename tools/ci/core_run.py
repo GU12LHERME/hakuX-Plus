@@ -264,6 +264,25 @@ def scene(iso, apks, times=5):
         print(f"scene best {name}: {max(f for f, _ in r):.1f} fps; " + ", ".join(f"{k} {min(p[k] for _, p in r):.3f} ms" for k in r[0][1]) + f" ({len(r)} runs)")
 
 
+def late(name, iso, apks, times=4):
+    """A light program that keeps 60 a second: the frames shown late with each APK, turn about."""
+    import re
+    files, count = f"/data/data/{PKG}/files", {}
+    for build, apk in apks * times:
+        adb("install", "-r", "-d", apk)
+        sh(f"am force-stop {PKG}; sleep 1; logcat -c")
+        sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
+        time.sleep(35)
+        log = sh("logcat -d | grep -E 'hakuX-hle-(fps|hitch)'")
+        frames = sum(int(n) for n in re.findall(r"fps \((\d+) frames", log))
+        shown = [int(f) for f in re.findall(r"stutter #\d+ frame (\d+):", log)]
+        c = count.setdefault(build, [0, 0])
+        c[0] += sum(f > 60 for f in shown)      # (the first second: the start's own work)
+        c[1] += frames
+    for build, (n, frames) in count.items():
+        print(f"{name} {build}: {n} late frames of {frames} ({1000 * n / max(1, frames):.2f} in a thousand)")
+
+
 def prefs(**ints):
     """The app's settings (numbers and switches), written while it isn't running."""
     import re
@@ -397,6 +416,10 @@ def main():
         run(name, iso)
         if name in ("mesh", "triangle"):
             profile(name, 8)
+            base = sorted(glob.glob("base/*.apk"))
+            if base:
+                late(name, iso, [("before", base[0]), ("now", sys.argv[1])])
+                adb("install", "-r", "-d", sys.argv[1])
         if name == "hello":
             modded(name, iso)
             starts(iso)
