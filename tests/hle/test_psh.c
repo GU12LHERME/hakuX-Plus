@@ -277,7 +277,7 @@ static void test_bumpenv(void)
     HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
     HT_EQ_U32(un, 0);
     HT_CHECK(strstr(buf, "sgn8(t1.bg);") != NULL);
-    HT_CHECK(strstr(buf, "t2.rgb *= clamp(l.x * t1.r + l.y, 0.0, 1.0);") != NULL);
+    HT_CHECK(strstr(buf, "t2.rgb = clamp(t2.rgb * max(l.x * t1.r + l.y, 0.0), -1.0, 1.0);") != NULL);
 }
 
 /* signed components, YB16YA16's halves, every dot mapping, a fog of each kind */
