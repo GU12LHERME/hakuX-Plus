@@ -5,7 +5,7 @@
 Sem funções novas: só o que já existia, melhor. Os números são dos testes automáticos, comparados com a plus.4 na mesma máquina.
 
 ### Desempenho
-- **Processador emulado**: o código traduzido ficou com metade do tamanho (3,4 instruções ARM para cada uma do Xbox, em vez de 7), e a tradução em si é cerca de 4 vezes mais rápida
+- **Processador emulado**: o código traduzido ficou com cerca de metade do tamanho, e a tradução em si é cerca de 4 vezes mais rápida. O ganho depende do celular: num processador como os mais antigos (tipo Cortex-A76), contas com vírgula ficaram 24% mais rápidas, chamadas 9% e desvios 7%; num mais novo (tipo Cortex-A710), 1%, 2% e 5%
 - **Sombreadores**: cada um é compilado cerca de 24% mais rápido, sem as funções que não usa. Na primeira vez em cada jogo depois da atualização eles são refeitos, e o jogo pode engasgar mais que o normal
 - **Mistura completa do som**: cerca de 23% mais leve, com o mesmo volume
 

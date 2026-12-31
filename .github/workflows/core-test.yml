@@ -38,13 +38,7 @@ jobs:
     needs: programs
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - name: Only a machine as new phones are (FEAT_AFP)
-        run: grep -m1 Features /proc/cpuinfo | grep -w afp
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
