@@ -65,6 +65,8 @@ typedef struct HleCaps {
                                    else D32_SFLOAT_S8_UINT (vk/surf.c) */
     bool zrev;                  /* hakuX Plus: 24-bit depth buffers hold the distance to the
                                    far plane (back_int.h hle_surf_zrev) */
+    bool zproj;                 /* hakuX Plus: and the scene's projection gives it, not
+                                   each mesh's rounding of it (shader/zproj.h) */
     bool bda;                   /* bufferDeviceAddress (the guest RAM import asks for it) */
     bool ahb;                   /* AHB import: guest RAM used in place, else copied */
     /* Below Vulkan 1.3 (Mali Valhall on capped or older builds, PowerVR's BXM):

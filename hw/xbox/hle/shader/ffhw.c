@@ -236,7 +236,7 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
             "%s"
             "  {\n"
             "    vec4 pos = v0, n4 = vec4(v2.xyz, 0.0), tPos;\n"
-            "    vec3 tN;\n", zd ? "  precise float zD;\n" : "");
+            "    vec3 tN;\n", zd ? "  precise float zD, zM;\n" : "");
     skinning(&b, &k);
     if (k.normalize) {
         put(&b, "    tN = normalize(tN);\n");
@@ -307,6 +307,7 @@ size_t hle_ffhw_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *v
         put(&b, "    zD = ((%s.x * zd(zk, c[%u].x, c[%u].x) + %s.y * zd(zk, c[%u].y, c[%u].y)) +\n"
                 "          %s.z * zd(zk, c[%u].z, c[%u].z)) + %s.w * zd(zk, c[%u].w, c[%u].w);\n",
             p, w, z, p, w, z, p, w, z, p, w, z);
+        put(&b, "    zM = dot(abs(%s), abs(c[%u]));\n", p, w);
     }
     put(&b, "  }\n"
             "#undef XF\n");

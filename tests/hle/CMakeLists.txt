@@ -32,6 +32,7 @@ set(HLE_PURE_SOURCES
   ${REPO_ROOT}/hw/xbox/hle/shader/ffhw.c
   ${REPO_ROOT}/hw/xbox/hle/shader/vsh.c
   ${REPO_ROOT}/hw/xbox/hle/shader/vsh_z.c
+  ${REPO_ROOT}/hw/xbox/hle/shader/zproj.c
   ${REPO_ROOT}/hw/xbox/hle/shader/psh.c
   ${REPO_ROOT}/hw/xbox/hle/pb/pusher.c
   ${REPO_ROOT}/native/core/cheats.c
@@ -60,6 +61,7 @@ hle_test(test_pusher)
 hle_test(test_xg_swizzle)
 hle_test(test_ffgen)
 hle_test(test_vsh)
+hle_test(test_zproj)
 hle_test(test_ffhw)
 hle_test(test_psh)
 hle_test(test_apu_hrtf)

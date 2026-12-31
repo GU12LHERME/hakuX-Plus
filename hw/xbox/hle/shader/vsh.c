@@ -207,7 +207,7 @@ static void head(Buf *bp, const HleVshKey *k)
     const char *interp = k->flat ? "flat " : "";
     put(&b, "#version 450\n%s", hle_push_glsl());
     put(&b, "layout(set = 1, binding = 0, std140) uniform VshConst { vec4 c[192]; "
-            "vec4 vcur[16]; vec4 carry; };\n"
+            "vec4 vcur[16]; vec4 carry; vec4 proj; };\n"
             "invariant gl_Position;\n");
     for (unsigned i = 0; i < 16; i++) {
         if (k->in_mask & (1u << i)) {
@@ -259,7 +259,7 @@ static void head(Buf *bp, const HleVshKey *k)
     *bp = b;
 }
 
-static void tail(Buf *b, const HleVshKey *k, bool fogw, bool zd);
+static void tail(Buf *b, const HleVshKey *k, bool fogw, bool zd, const char *mag);
 
 static const char *const k_helpers[] = { "lit4", "log4", "exp4", "rsq4", "rcc4", "rcp4", "dst4", "mulz", "zd", NULL };
 
@@ -324,7 +324,7 @@ size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
         put(&b, HLE_VSHZ_K_GLSL("%s", "%s"), z.scale, z.offset);
         put(&b, "  precise float zD = %s;\n", z.expr);
     }
-    tail(&b, k, fogw, zd);
+    tail(&b, k, fogw, zd, zd && z.mag[0] ? z.mag : NULL);
     return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
@@ -333,14 +333,14 @@ size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, bool z
     Buf b = { buf, cap, 0, false };
     head(&b, k);
     put(&b, "%s", body);
-    tail(&b, k, fogw, zd);
+    tail(&b, k, fogw, zd, "zM");
     return b.overflow ? 0 : hle_glsl_prune(b.p, b.len, k_helpers);
 }
 
 /* main's end: the outputs from the registers, oPos (screen space) to clip
  * space. fogw: oFog was written. zd: zD is the depth from the far plane times
- * oPos.w (vsh_z.h). */
-static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd)
+ * oPos.w (vsh_z.h), mag the size of the terms of W (NULL: not known). */
+static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd, const char *mag)
 {
     Buf b = *bp;
     /* specular off (NV2A SPECULAR_ENABLE clear): the pixel stage sees
@@ -404,6 +404,17 @@ static void tail(Buf *bp, const HleVshKey *k, bool fogw, bool zd)
                 "    float ze = 4.0 / 16777216.0 * w;\n"
                 "    gl_Position.z = zD < 0.0 && zD > -ze ? 0.0 : zD > w && zD < w + ze ? w : zD;\n"
                 "  }\n");
+    }
+    if (k->zrev && !k->wbuf && !k->zfree) {
+        /* the scene's projection instead of the mesh's own rounding of it
+         * (zproj.h), where that is all they differ by; the primitive is
+         * clipped where the program would have it */
+        put(&b, "  if (proj.z >= 0.0 && w == oPos.w) {\n"
+                "    precise float zO = gl_Position.z, zc = w * proj.x + proj.y;\n"
+                "    if (abs(zO - zc) <= proj.z + (%s) * 4.8e-7 && (zc < 0.0) == (zO < 0.0) && (zc > w) == (zO > w)) {\n"
+                "      gl_Position.z = zc;\n"
+                "    }\n"
+                "  }\n", mag ? mag : "abs(w) * 0.4");
     }
     if (k->zclamp && g_hle_glsl_zclamp) {
         put(&b, HLE_ZCLAMP_GLSL);

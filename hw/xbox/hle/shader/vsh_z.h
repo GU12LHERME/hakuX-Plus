@@ -24,6 +24,21 @@
 #include <stdint.h>
 
 #define HLE_VSHZ_CAPS 24
+#define HLE_VSHZ_ROWS 5
+
+/* A number the program takes from its constants: sign 0 is 0.0, reg 255 is
+ * 1.0, else c[reg]'s component comp */
+typedef struct HleVshZRef { int8_t sign; uint8_t reg, comp; } HleVshZRef;
+
+/* The two rows as constants, a term each: the depth's and the distance's
+ * factor of the same number of the position, one: the number that is 1.0 (the
+ * rows' translation). n 0: not that simple, or constants A0 picks. Z / W is
+ * then scaled by the product of scale and moved by offset. */
+typedef struct HleVshZRows {
+    uint8_t n;
+    struct { HleVshZRef z, w; bool one; } row[HLE_VSHZ_ROWS];
+    HleVshZRef scale[2], offset;
+} HleVshZRows;
 
 typedef struct HleVshZ {
     /* Results of the program the expression reads: float zc<i> takes
@@ -35,6 +50,8 @@ typedef struct HleVshZ {
     char scale[96], offset[32];     /* GLSL: what the program multiplies Z by, and adds after 1 / W */
     char expr[6144];                /* GLSL: W less Z in the buffer's range, times the
                                        constants of zk (HLE_VSHZ_K_GLSL) */
+    char mag[768];                  /* GLSL: the size of W's terms ("": not told apart) */
+    HleVshZRows rows;
 } HleVshZ;
 
 /* zk for Z's scale and offset as the program has them: W's factor, then Z's,

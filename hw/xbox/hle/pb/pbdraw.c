@@ -24,6 +24,8 @@
 #include "hw/xbox/hle/mem/guestmem.h"
 #include "hw/xbox/hle/shader/ffhw.h"
 #include "hw/xbox/hle/shader/vsh.h"
+#include "hw/xbox/hle/shader/vsh_z.h"
+#include "hw/xbox/hle/shader/zproj.h"
 
 #include "subprojects/nv2a_vsh_cpu/src/nv2a_vsh_emulator.h"
 
@@ -338,6 +340,9 @@ static struct {
     unsigned ntex;
     uint64_t tex_defs, tex_flushes;
 } g_pd;
+
+static HleZProj g_zp;                   /* the scene's projections (zproj) */
+static bool g_zp_ok;
 
 #define R(m) (g_pd.r[(m) >> 2])
 static bool coh_managed(const PbObj *o, uint32_t *len);
@@ -1774,6 +1779,7 @@ bool hle_pbd_pace(void)
  * on screen, black, for every frame. */
 static void swap(void)
 {
+    hle_zproj_frame(&g_zp);
     sync_rt();
     if (!g_pd.rt) {
         return;
@@ -3784,6 +3790,84 @@ void hle_pbd_vis_counts(uint64_t *tests, uint64_t *kicks)
     *kicks = g_pd.vis_kicks;
 }
 
+/* ---- the projection (shader/zproj.h) ---- */
+
+/* A program's rows, by its hash (its operations are gone through once) */
+static struct { uint64_t h; HleVshZRows r; } g_zrows[1024];
+
+static const HleVshZRows *zproj_rows(uint64_t h, const void *slots, uint32_t n)
+{
+    const unsigned at = (unsigned)(h ^ h >> 32);
+    unsigned i = 0;
+    for (; i < 8; i++) {
+        const uint64_t e = g_zrows[(at + i) % ARRAY_SIZE(g_zrows)].h;
+        if (e == h) {
+            return &g_zrows[(at + i) % ARRAY_SIZE(g_zrows)].r;
+        }
+        if (!e) {
+            break;
+        }
+    }
+    typeof(g_zrows[0]) *e = &g_zrows[(at + i % 8) % ARRAY_SIZE(g_zrows)];
+    g_autofree HleVshZ *z = g_new(HleVshZ, 1);
+    e->h = h;
+    if (hle_vsh_z(slots, n, z)) {
+        e->r = z->rows;
+    } else {
+        memset(&e->r, 0, sizeof(e->r));
+    }
+    return &e->r;
+}
+
+/* The draw's projection for its vertex shader (vsh the program's hash) */
+static const float *zproj(bool ff, uint64_t vsh)
+{
+    static float out[4], none[4] = { 0.0f, 0.0f, -1.0f, 0.0f };
+    static uint64_t kvsh, kgen, kframe;
+    if (!hle_back_zproj() || ((R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF) != 2 ||
+        (R(NV097_SET_CONTROL0) & 0x11000u) || !R(0x030C)) {
+        return none;                        /* no 24-bit depth buffer, or it holds W */
+    }
+    if (!g_zp_ok) {
+        hle_zproj_init(&g_zp);
+        g_zp_ok = true;
+        kvsh = 0;
+    }
+    const uint64_t gen = ff ? g_pd.ffgen : g_pd.cgen;
+    if (kvsh == vsh && kgen == gen && kframe == g_zp.frame + 1) {
+        return out;
+    }
+    kvsh = vsh;
+    kgen = gen;
+    kframe = g_zp.frame + 1;
+    if (ff) {
+        static const HleVshZRows k_ff = {
+            .n = 4,
+#define ROW(i) { { 1, HLE_FFHW_C_COMPOSITE + 2, i }, { 1, HLE_FFHW_C_COMPOSITE + 3, i }, (i) == 3 }
+            .row = { ROW(0), ROW(1), ROW(2), ROW(3) },
+#undef ROW
+            .scale = { { 1, 255, 0 }, { 1, 255, 0 } },
+            .offset = { 1, HLE_FFHW_C_VPOFF, 2 },
+        };
+        float c[HLE_FFHW_C_VPOFF + 1][4];
+        regs_f(c[HLE_FFHW_C_COMPOSITE + 2], 0x0680 + 32, 8);
+        regs_f(c[HLE_FFHW_C_VPOFF], NV097_SET_VIEWPORT_OFFSET, 4);
+        hle_zproj_draw(&g_zp, &k_ff, (const float (*)[4])c, 16777215.0, out);
+    } else {
+        hle_zproj_draw(&g_zp, g_vh_prog.ok ? zproj_rows(vsh, g_vh_prog.slots, g_vh_prog.n) : NULL,
+                       (const float (*)[4])g_pd.consts, 16777215.0, out);
+    }
+    static unsigned s_logged;
+    if (g_zp.cur >= 0 && g_zp.e[g_zp.cur].total == 1 && s_logged < 40) {
+        const HleZProjEnt *e = &g_zp.e[g_zp.cur];
+        const double q = 1.0 - e->x;
+        s_logged++;
+        hle_log("hakuX-hle-pb", "projection %d: near %g far %g (x %.9g y %.9g; %s %016llx)", g_zp.cur, e->y / q,
+                -e->y / e->x, e->x, e->y, ff ? "fixed function" : "program", (unsigned long long)vsh);
+    }
+    return out;
+}
+
 /* The rest of a draw whose vertices and indices d holds: the stages'
  * textures, the constants (a program's, or the fixed-function stage's from
  * its methods) and the attributes' current values after them, the state
@@ -3807,6 +3891,9 @@ static void emit(HleCmdDraw *d)
         g_pd.psize = psize;
         g_pd.cgen++;
     }
+    d->vsh = ff ? ff_program() : program();
+    const float *proj = zproj(ff, d->vsh);
+    static float blk_proj[4];
     uint8_t *cb;
     uint32_t c_off;
     /* a draw whose constants and current attributes are the last one's, in
@@ -3815,11 +3902,12 @@ static void emit(HleCmdDraw *d)
      * fixed-function draw's block (ff_consts) holds while none of the
      * registers it is made of changed (ffgen). */
     if (g_pd.blk_ok && g_pd.blk_ff == ff && g_pd.blk_gen == g_pd.cgen &&
-        (!ff || g_pd.blk_ffgen == g_pd.ffgen) && g_pd.blk_value == hle_fe_last_value()) {
+        (!ff || g_pd.blk_ffgen == g_pd.ffgen) && g_pd.blk_value == hle_fe_last_value() &&
+        !memcmp(blk_proj, proj, sizeof(blk_proj))) {
         c_off = g_pd.blk_off;
         g_pd.blk_reused++;
     } else {
-        c_off = arena(sizeof(g_pd.consts) + sizeof(g_pd.cur) + 16, &cb);
+        c_off = arena(sizeof(g_pd.consts) + sizeof(g_pd.cur) + 32, &cb);
         if (c_off == HLE_ARENA_FULL) {
             skip(SK_EMIT_ARENA);
             return;
@@ -3832,6 +3920,8 @@ static void emit(HleCmdDraw *d)
         memcpy(cb + sizeof(g_pd.consts), g_pd.cur, sizeof(g_pd.cur));
         const float carry[4] = { g_pd.fogc.value, psize, 0.0f, 1.0f };
         memcpy(cb + sizeof(g_pd.consts) + sizeof(g_pd.cur), carry, sizeof(carry));
+        memcpy(cb + sizeof(g_pd.consts) + sizeof(g_pd.cur) + 16, proj, sizeof(blk_proj));
+        memcpy(blk_proj, proj, sizeof(blk_proj));
         g_pd.blk_ok = true;
         g_pd.blk_ff = ff;
         g_pd.blk_ffgen = g_pd.ffgen;
@@ -3858,7 +3948,6 @@ static void emit(HleCmdDraw *d)
     }
     state();
     uint32_t zf = (R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF;
-    d->vsh = ff ? ff_program() : program();
     d->consts_off = c_off;
     /* the integer formats' 2^-n, the shaders adding the rest (HLE_ZNORM_GLSL);
      * a float format's own (zfloat_scale) */

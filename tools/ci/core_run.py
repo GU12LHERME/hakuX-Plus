@@ -361,7 +361,8 @@ def edges(name, iso, base):
 
 
 def walls(name, iso):
-    """Two walls far away, the blue one a step or two of depth in front of the red: how much red shows through."""
+    """Two walls far away, the blue one a step or two of depth in front of the red (meshes-: each with its own
+    matrix, xbox_meshes.py): how much red shows through."""
     from PIL import Image
     print(f"\n=== {name}")
     files, share = f"/data/data/{PKG}/files", {}
@@ -369,8 +370,8 @@ def walls(name, iso):
     sh(f"mkdir -p {files}; cp /data/local/tmp/d.iso {files}/{name}.iso; chown $(stat -c %u:%g /data/data/{PKG}) {files} {files}/{name}.iso; restorecon -R {files}")
     for scale in (1, 3):
         prefs(render_scale=scale)
-        for caps in ("-zrev", "+zrev"):
-            sh(f"am force-stop {PKG}; setprop debug.hakux.caps {caps}; logcat -c")
+        for caps in ("-zrev", "+zrev,-zproj", "+zrev") if name.startswith("meshes") else ("-zrev", "+zrev"):
+            sh(f"am force-stop {PKG}; setprop debug.hakux.caps '{caps}'; logcat -c")
             sh(f"am start -W -n {PKG}/com.rfandango.haku_x.NativeCoreActivity --es dvdUri 'file://{files}/{name}.iso'")
             time.sleep(12)
             seen = []
@@ -384,14 +385,15 @@ def walls(name, iso):
             red, blue = (sum(x) for x in zip(*seen))
             share[scale, caps] = red / max(1, red + blue)
             print(f"{name} {scale}x {caps}: red shows in {100 * share[scale, caps]:.2f}% of the wall; each picture's red and blue: {seen}")
-            if blue < 100000:
+            print(sh("logcat -d -v brief | grep 'projection ' | tail -5 | cut -c1-200").strip())
+            if red + blue < 100000:
                 picture()
                 print(sh("logcat -d -v brief | grep -E 'hakuX' | tail -25 | cut -c1-240"))
                 raise SystemExit("error: walls: no picture")
     sh("setprop debug.hakux.caps ''")
     prefs(render_scale=1)
     if max(share[s, "+zrev"] for s in (1, 3)) > 0.0005:
-        raise SystemExit("error: walls: the one behind shows")
+        raise SystemExit(f"error: {name}: the one behind shows")
 
 
 def filters(name):
@@ -479,7 +481,7 @@ def main():
         if name.startswith("edges-"):
             edges(name, iso, next(iter(sorted(glob.glob("base/*.apk"))), None))
             continue
-        if name.startswith("walls-"):
+        if name.startswith(("walls-", "meshes-")):
             walls(name, iso)
             continue
         if name == "scene":

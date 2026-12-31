@@ -48,7 +48,7 @@ size_t hle_vsh_glsl(const uint32_t *tokens, unsigned nslots, const HleVshKey *k,
  * registers (v0..v15 read, R0..R11 scratch; oPos in screen space as a
  * program leaves it, oD0, oD1, oB0, oB1, oT0..oT3, oFog, oPts); fogw: body
  * writes oFog; zd: it leaves the depth from the far plane, times oPos.w, in a
- * precise float zD of main's (HleVshKey.zrev). Returns the length, 0 when it
+ * precise float zD of main's (HleVshKey.zrev), and the size of W's terms in zM. Returns the length, 0 when it
  * does not fit. */
 size_t hle_vsh_glsl_wrap(const HleVshKey *k, const char *body, bool fogw, bool zd, char *buf, size_t cap);
 

@@ -45,7 +45,7 @@ static void test_program(void)
     HT_CHECK(strstr(buf, "layout(location = 1) in vec4") == NULL);
     /* registers the arrays do not feed read their current values */
     HT_CHECK(strstr(buf, "vec4 v1 = vcur[1];") != NULL);
-    HT_CHECK(strstr(buf, "{ vec4 c[192]; vec4 vcur[16]; vec4 carry; }") != NULL);
+    HT_CHECK(strstr(buf, "{ vec4 c[192]; vec4 vcur[16]; vec4 carry; vec4 proj; }") != NULL);
     /* paired MAC + ILU: both computed before either writes */
     HT_CHECK(strstr(buf, "vec4 m = v3.xyzw;\n    vec4 i = rcp4((R1.wwww).x);\n"
                          "    oD0.xyzw = m.xyzw;\n    R1.w = i.w;") != NULL);
@@ -152,9 +152,17 @@ static void test_zrev(void)
     HT_CHECK(!strcmp(z.scale, "c[58].z") && !strcmp(z.offset, "c[59].z"));
     HT_CHECK(!strcmp(z.expr, "((((v0.x * zd(zk, c[99].x, c[98].x)) + (v0.y * zd(zk, c[99].y, c[98].y))) + "
                              "(v0.z * zd(zk, c[99].z, c[98].z))) + (v0.w * zd(zk, c[99].w, c[98].w)))"));
+    HT_CHECK(z.rows.n == 4 && z.rows.scale[0].reg == 58 && z.rows.scale[0].comp == 2 && z.rows.scale[1].reg == 255 &&
+             z.rows.offset.reg == 59 && z.rows.offset.sign == 1);
+    for (unsigned i = 0; i < 4; i++) {
+        HT_CHECK(z.rows.row[i].z.reg == 98 && z.rows.row[i].z.comp == i && z.rows.row[i].z.sign == 1);
+        HT_CHECK(z.rows.row[i].w.reg == 99 && z.rows.row[i].w.comp == i && z.rows.row[i].one == (i == 3));
+    }
+    HT_CHECK(!strcmp(z.mag, "abs(v0.x * c[99].x) + abs(v0.y * c[99].y) + abs(v0.z * c[99].z) + abs(v0.w * c[99].w)"));
     HleVshKey k = { .in_mask = 1, .zrev = 1 };
     HT_CHECK(hle_vsh_glsl(&t[0][0], 6, &k, buf, sizeof(buf)) > 0);
     dump("vsh_zrev");
+    HT_CHECK(strstr(buf, "zc = w * proj.x + proj.y;") != NULL && strstr(buf, "proj.z + (abs(v0.x * c[99].x)") != NULL);
     HT_CHECK(strstr(buf, "float zd(vec3 k") != NULL);
     HT_CHECK(strstr(buf, "precise float zD = ((((v0.x") != NULL);
     HT_CHECK(strstr(buf, "(16777215.0 - oPos.z)") != NULL);
@@ -169,6 +177,7 @@ static void test_zrev(void)
     k.zrev = 1;
     HT_CHECK(hle_vsh_glsl(&t[0][0], 7, &k, buf, sizeof(buf)) > 0);
     HT_CHECK(strstr(buf, "zD") == NULL && strstr(buf, "(16777215.0 - oPos.z)") != NULL);
+    HT_CHECK(strstr(buf, "proj.z + (abs(w) * 0.4)") != NULL);
 }
 
 int main(void)

@@ -12,6 +12,7 @@
  * 0 = ok; negative = the title must use LLE. */
 int hle_back_start(void);
 bool hle_back_running(void);
+bool hle_back_zproj(void);              /* caps.zproj */
 void hle_back_kick(void);
 /* The guest blocks on the timeline: pending fence / kick boundaries are
  * submitted at once (vCPU thread). */

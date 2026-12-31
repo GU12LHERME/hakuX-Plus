@@ -2712,6 +2712,11 @@ int hle_back_start(void)
     return 0;
 }
 
+bool hle_back_zproj(void)
+{
+    return g_hvk.caps.zproj;
+}
+
 bool hle_back_running(void)
 {
     return g_back.running;

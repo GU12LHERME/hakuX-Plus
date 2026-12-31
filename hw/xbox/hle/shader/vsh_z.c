@@ -361,6 +361,112 @@ static bool factors(Ctx *c, Ref r, Ref w, bool *rcp, Ref *z, Ref *k, unsigned *n
     return true;
 }
 
+/* ---- the rows ---- */
+
+/* A sum's terms: a constant (minus one in the sign) times a number */
+typedef struct Term { Ref k, f; } Term;
+#define TERMS 8
+
+static bool terms(const Ctx *c, Ref r, int sign, Term *t, unsigned *n, int depth)
+{
+    const Node *x = at(c, r);
+    sign *= r < 0 ? -1 : 1;
+    if (x->op == N_ZERO) {
+        return true;
+    }
+    if (x->op == N_ADD && depth > 0) {
+        return terms(c, x->a, sign, t, n, depth - 1) && terms(c, x->b, sign, t, n, depth - 1);
+    }
+    if (*n == TERMS) {
+        return false;
+    }
+    Term v = { sign * 2, abs(r) };
+    if (is_const(c, r)) {
+        v = (Term){ sign * abs(r), 2 };
+    } else if (x->op == N_MUL) {
+        const bool ka = is_const(c, x->a), kb = is_const(c, x->b);
+        if (ka == kb) {
+            return false;
+        }
+        const Ref k = ka ? x->a : x->b, f = ka ? x->b : x->a;
+        v = (Term){ sign * (k < 0 ? -1 : 1) * (f < 0 ? -1 : 1) * abs(k), abs(f) };
+    }
+    t[(*n)++] = v;
+    return true;
+}
+
+static bool ref(const Ctx *c, Ref r, HleVshZRef *o)
+{
+    const Node *n = at(c, r);
+    *o = (HleVshZRef){ n->op == N_ZERO ? 0 : r < 0 ? -1 : 1, n->op == N_CONST ? n->reg : 255, n->comp };
+    return n->op == N_ZERO || n->op == N_ONE || (n->op == N_CONST && !n->rel);
+}
+
+/* The number a position's w is: 1.0 (the shader looks whether it is) */
+static bool one(const Ctx *c, Ref f)
+{
+    const Node *n = at(c, f);
+    return n->op == N_ONE || (n->op != N_ZERO && n->op != N_CONST && !n->part && n->comp == 3);
+}
+
+/* The rows (HleVshZRows) and the terms' size: sign * zz over w is the depth */
+static void rows(Ctx *c, Ref zz, Ref w)
+{
+    HleVshZ *z = c->z;
+    HleVshZRows *o = &z->rows;
+    Term tz[TERMS], tw[TERMS];
+    unsigned nz = 0, nw = 0;
+    size_t len = 0;
+    if (!terms(c, zz, 1, tz, &nz, 6)) {
+        return;
+    }
+    bool whole = false;
+    for (unsigned i = 0; i < nz; i++) {
+        whole |= same(c, tz[i].f, w, 8);
+    }
+    if (whole) {                            /* W is one of the numbers Z is made of */
+        tw[nw++] = (Term){ w < 0 ? -2 : 2, abs(w) };
+    } else if (!terms(c, w, 1, tw, &nw, 6)) {
+        return;
+    }
+    bool ok = nw > 0;
+    for (unsigned i = 0; i < nw && ok; i++) {
+        char f[48], k[48];
+        ok = name(c, tw[i].f, f, sizeof(f)) && name(c, abs(tw[i].k), k, sizeof(k));
+        const int m = ok ? snprintf(z->mag + len, sizeof(z->mag) - len, "%sabs(%s * %s)", i ? " + " : "", f, k) : -1;
+        ok = m > 0 && len + (size_t)m < sizeof(z->mag);
+        len += ok ? (size_t)m : 0;
+    }
+    if (!ok) {
+        z->mag[0] = 0;
+    }
+    bool used[TERMS] = { false };
+    unsigned n = 0;
+    for (unsigned i = 0; i < nw + nz; i++) {
+        const Ref f = i < nw ? tw[i].f : tz[i - nw].f;
+        Ref kz = 1;
+        if (i < nw) {
+            for (unsigned j = 0; j < nz; j++) {
+                if (!used[j] && same(c, tz[j].f, f, 8)) {
+                    used[j] = true;
+                    kz = tz[j].k;
+                    break;
+                }
+            }
+        } else if (used[i - nw]) {
+            continue;
+        } else {
+            kz = tz[i - nw].k;
+        }
+        if (n == HLE_VSHZ_ROWS || !ref(c, kz, &o->row[n].z) || !ref(c, i < nw ? tw[i].k : 1, &o->row[n].w)) {
+            return;
+        }
+        o->row[n].one = !(whole && i < nw) && one(c, f);
+        n++;
+    }
+    o->n = (uint8_t)n;
+}
+
 static bool finish(Ctx *c)
 {
     HleVshZ *z = c->z;
@@ -394,7 +500,14 @@ static bool finish(Ctx *c)
         return false;
     }
     snprintf(z->scale, sizeof(z->scale), "%s%s%s", a, nk > 1 ? " * " : "", b);
-    return diff(c, sign * zz, w) && c->len > 0;
+    if (!diff(c, sign * zz, w) || !c->len) {
+        return false;
+    }
+    if (ref(c, off, &z->rows.offset) && ref(c, nk > 0 ? k[0] : 2, &z->rows.scale[0]) &&
+        ref(c, nk > 1 ? k[1] : 2, &z->rows.scale[1])) {
+        rows(c, sign * zz, w);
+    }
+    return true;
 }
 
 bool hle_vsh_z(const uint32_t *tokens, unsigned nslots, HleVshZ *z)
