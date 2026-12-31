@@ -1,5 +1,21 @@
 # hakuX Plus
 
+## 1.3.0-plus.8
+
+### Imagem
+- **Outdoors piscando** (Ultimate Spider-Man) e qualquer par de peças no mesmo plano: o jogo posiciona cada peça com uma matriz própria, e o arredondamento de cada uma saía diferente a cada movimento da câmera. Com os números do Homem-Aranha, a 50 metros, isso dá em média 28 degraus de profundidade de diferença, e até 180. Agora o emulador descobre a projeção da cena e usa a mesma para todas as peças, e a diferença cai para 0,04 degrau
+  - Num programa de teste com duas folhas quase coladas, cada uma com a sua matriz, a de trás aparecia em 25% a 58% da área; agora, em 0%
+  - Os deslocamentos de profundidade que um jogo faz de propósito continuam valendo
+  - Vale também para GPUs sem profundidade de 24 bits
+- **Contas do chip de vértices como no Xbox de verdade**, conferidas com as [medições de abaire](https://github.com/abaire/nxdk_low_level_nv2a_tests) num console: 943 de 1.059 davam o resultado certo; agora, 1.003. As que sobram são de números infinitos ou inválidos e de arredondamento
+  - Zero vezes infinito é zero também nos produtos de matriz: antes o vértice virava "não é número", e a peça sumia ou se esticava
+  - Brilho com expoente zero, comparações com zero negativo, potências e logaritmos exatos
+  - A divisão nunca arredonda para cima. No xemu, foi o que consertou os dois *Brothers in Arms*
+  - Constantes lidas fora da faixa valem zero
+- **Profundidade dada pelo sombreador de pixels** (`texm3x2depth`), que era ignorada
+- O tamanho dos pontos não muda no meio de um desenho, como no console
+- Na primeira vez em cada jogo depois da atualização os sombreadores são refeitos, e o jogo pode engasgar mais que o normal
+
 ## 1.3.0-plus.7
 
 ### Imagem
