@@ -3886,6 +3886,12 @@ static const float *zproj(bool ff, uint64_t vsh)
     return out;
 }
 
+static struct {
+    unsigned n;
+    uint32_t from[HLE_DRAW_MAX_BIND], len[HLE_DRAW_MAX_BIND];
+    uint64_t last;                      /* hle_fe_last_value() when they were armed */
+} g_vb_place;                           /* the draw's vertices the GPU reads where they are */
+
 /* The rest of a draw whose vertices and indices d holds: the stages'
  * textures, the constants (a program's, or the fixed-function stage's from
  * its methods) and the attributes' current values after them, the state
@@ -3910,13 +3916,31 @@ static void emit(HleCmdDraw *d)
         g_pd.cgen++;
     }
     d->vsh = ff ? ff_program() : program();
+    rt_first_write(false);
+    if (g_pd.rt_obj) {
+        g_pd.rt_obj->written = ++g_pd.wseq;
+        coh_drawn(g_pd.rt_obj);
+    }
+    if (g_pd.ds && ((R(0x030C) && R(0x035C)) || (R(0x032C) && (R(0x0360) & 0xFF)))) {
+        ds_written();                   /* depth test and writes, or stencil writes */
+    }
+    for (unsigned s = 0; s < 4; s++) {
+        bool unset, lin;
+        d->tex[s] = texture(s, &unset, &lin);
+        d->tex_unset |= (uint32_t)unset << s;
+        d->tex_lin |= (uint32_t)lin << s;
+        /* per draw: the state cache isn't rebuilt when only a texture changes */
+        d->tex_rect[s] = lin ? R(NV097_SET_TEXTURE_IMAGE_RECT + 64 * s) : 0;
+        d->tex_ord |= tex_order(s, d->tex[s]) << 2 * s;
+    }
     const float *proj = zproj(ff, d->vsh);
     static float blk_proj[4];
     uint8_t *cb;
     uint32_t c_off;
     /* a draw whose constants and current attributes are the last one's, in
      * the same submission (its block lives until that completes): that
-     * block. Crimson Sea's 2300 draws a frame copied 3.3 KB each; a
+     * block (hakuX Plus: after the target and the textures, which may land a
+     * target's image and wait: the submission is this draw's). Crimson Sea's 2300 draws a frame copied 3.3 KB each; a
      * fixed-function draw's block (ff_consts) holds while none of the
      * registers it is made of changed (ffgen). */
     if (g_pd.blk_ok && g_pd.blk_ff == ff && g_pd.blk_gen == g_pd.cgen &&
@@ -3947,23 +3971,6 @@ static void emit(HleCmdDraw *d)
         g_pd.blk_gen = g_pd.cgen;
         g_pd.blk_value = hle_fe_last_value();   /* after arena(): it may have kicked */
     }
-    rt_first_write(false);
-    if (g_pd.rt_obj) {
-        g_pd.rt_obj->written = ++g_pd.wseq;
-        coh_drawn(g_pd.rt_obj);
-    }
-    if (g_pd.ds && ((R(0x030C) && R(0x035C)) || (R(0x032C) && (R(0x0360) & 0xFF)))) {
-        ds_written();                   /* depth test and writes, or stencil writes */
-    }
-    for (unsigned s = 0; s < 4; s++) {
-        bool unset, lin;
-        d->tex[s] = texture(s, &unset, &lin);
-        d->tex_unset |= (uint32_t)unset << s;
-        d->tex_lin |= (uint32_t)lin << s;
-        /* per draw: the state cache isn't rebuilt when only a texture changes */
-        d->tex_rect[s] = lin ? R(NV097_SET_TEXTURE_IMAGE_RECT + 64 * s) : 0;
-        d->tex_ord |= tex_order(s, d->tex[s]) << 2 * s;
-    }
     state();
     uint32_t zf = (R(NV097_SET_SURFACE_FORMAT) >> 4) & 0xF;
     d->consts_off = c_off;
@@ -3973,6 +3980,13 @@ static void emit(HleCmdDraw *d)
                                                                            : 1.0f / 16777216.0f;
     d->ff_ubo = HLE_DRAW_NO_UBO;
     drawlog(d, ff);
+    /* hakuX Plus: vertices read in place wait for the submission the draw goes
+     * with, not one that went while it was gathered (a landing) */
+    if (g_vb_place.n && g_vb_place.last != hle_fe_last_value()) {
+        for (unsigned i = 0; i < g_vb_place.n; i++) {
+            hle_barrier_arm(g_vb_place.from[i], g_vb_place.len[i], hle_fe_last_value() + 1);
+        }
+    }
     HleCmdDraw *c = begin(HLE_OP_DRAW, sizeof(*c));
     *c = *d;
     hle_fe_commit();
@@ -4369,6 +4383,9 @@ static void draw_arrays(void)
         }
         if (src && vb_in_place() && !hle_barrier_contended(from, len)) {
             hle_barrier_arm(from, len, hle_fe_last_value() + 1);
+            g_vb_place.last = g_vb_place.n ? g_vb_place.last : hle_fe_last_value();
+            g_vb_place.from[g_vb_place.n] = from;
+            g_vb_place.len[g_vb_place.n++] = len;
             d.guest_vb |= 1u << b;
             d.bind_off[b] = from;
             g_pd.vb_place++;
@@ -4513,6 +4530,8 @@ static void draw(void)
                      R(0x037C) == 0x1D00 && (g_pd.prim >= 8 || !(R(0x09FC) & 1)) && colours_used() ? HLE_PRIM_FLAT : 0;
     }
     fog_need();
+    g_vb_place.n = 0;
+    hle_arena_hold(&g_harena.alloc);        /* the draw's blocks: its own submission's (arena.h) */
     if (g_pd.nimm) {
         draw_imm();
     } else if (g_pd.ninl) {
@@ -4520,6 +4539,7 @@ static void draw(void)
     } else {
         draw_arrays();
     }
+    hle_arena_release(&g_harena.alloc, hle_fe_last_value() + 1);
     last_vertex();
     fog_keep();
 }

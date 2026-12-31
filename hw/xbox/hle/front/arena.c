@@ -23,6 +23,9 @@ uint32_t hle_arena_alloc(HleArena *a, uint32_t len, uint32_t align, uint64_t val
         a->head = 0;
         a->used = 0;
     }
+    if (a->hold) {
+        value = HLE_ARENA_HELD;
+    }
     uint32_t tail = a->nb ? a->blk[a->b0].start : 0;
     uint32_t start = a->head;
     uint32_t off = (align & (align - 1)) ? (start + align - 1) / align * align
@@ -75,4 +78,32 @@ void hle_arena_retire(HleArena *a, uint64_t completed)
         a->head = 0;
         a->used = 0;
     }
+}
+
+void hle_arena_hold(HleArena *a)
+{
+    a->hold = true;
+}
+
+void hle_arena_release(HleArena *a, uint64_t value)
+{
+    a->hold = false;
+    unsigned i = a->nb;
+    while (i && a->blk[(a->b0 + i - 1) % HLE_ARENA_MAX_BLK].value == HLE_ARENA_HELD) {
+        i--;
+    }
+    unsigned n = i;                                 /* blocks kept so far */
+    for (; i < a->nb; i++) {
+        const HleArenaBlk b = a->blk[(a->b0 + i) % HLE_ARENA_MAX_BLK];
+        HleArenaBlk *p = n ? &a->blk[(a->b0 + n - 1) % HLE_ARENA_MAX_BLK] : NULL;
+        if (p && p->value == value && p->end == b.start && b.end > b.start) {
+            p->end = b.end;                         /* one with the last (hle_arena_alloc) */
+            p->bytes += b.bytes;
+            continue;
+        }
+        HleArenaBlk *q = &a->blk[(a->b0 + n++) % HLE_ARENA_MAX_BLK];
+        *q = b;
+        q->value = value;
+    }
+    a->nb = n;
 }
