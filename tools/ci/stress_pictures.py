@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""A few suites of the GPU test over and over with several APKs by turns, on one machine: which pictures come out
+other than they mostly do, and with which APK. stress_pictures.py <minutes> <scale> <suite,suite> <name=apk>..."""
+import collections, glob, os, shutil, subprocess, sys, time
+import numpy as np
+from PIL import Image
+
+minutes, scale, only, apks = float(sys.argv[1]), sys.argv[2], sys.argv[3], [a.split("=", 1) for a in sys.argv[4:]]
+PKG, ADB = "io.github.gu12lherme.hakuxplus", ["adb", "-s", "localhost:5555"]
+
+
+def load(p):
+    return np.asarray(Image.open(p).convert("RGB")).astype(np.int16)
+
+
+took, runs = collections.defaultdict(lambda: collections.defaultdict(list)), collections.Counter()
+end, k = time.time() + 60 * minutes, 0
+while time.time() < end:
+    name, apk = apks[k % len(apks)]
+    k += 1
+    subprocess.run([*ADB, "uninstall", PKG], capture_output=True)
+    shutil.rmtree("pics", ignore_errors=True)
+    r = subprocess.run([sys.executable, "tools/ci/gpu_run.py", apk, "tests.iso", "sample.json", "golden", "0", "1", "pics"],
+                       env={**os.environ, "ONLY": only, "SCALE": scale}, capture_output=True, text=True)
+    n = 0
+    for p in glob.glob("pics/**/*.png", recursive=True):
+        t = "/".join(p.split("/")[-2:])
+        g = f"golden/results/{t}"
+        if p.endswith("_ZB.png") or not os.path.exists(g):
+            continue
+        a, b = load(p), load(g)
+        n += 1
+        took[t][name].append(100.0 if a.shape != b.shape else round(100 * float((np.abs(a - b).max(axis=2) > 24).mean()), 2))
+    runs[name] += 1
+    print(f"{time.strftime('%T')} {name}: {n} pictures", "" if n else r.stdout[-1500:] + r.stderr[-1500:], flush=True)
+print("RUNS", dict(runs))
+for t, by in sorted(took.items()):
+    best = min(min(v) for v in by.values())
+    odd = {name: [x for x in v if x > best + 0.8] for name, v in by.items()}
+    if any(odd.values()):
+        print(f"ODD {t} best {best}: " + "; ".join(f"{name} {len(o)}/{len(by[name])} {sorted(o)[-1] if o else ''}" for name, o in odd.items()))

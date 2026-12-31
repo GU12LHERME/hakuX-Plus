@@ -50,7 +50,15 @@ jobs:
       - name: The APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$(cat tools/ci/stress_apk)" -n hakuX-Plus-apk -D out
+        run: |
+          gh run download "$(cat tools/ci/stress_apk)" -n hakuX-Plus-apk -D out
+          # tools/ci/stress_pictures: "<minutes>|<scale>|<suite,suite>", then a line "<name> <build run>" for each APK
+          [ -s tools/ci/stress_pictures ] || exit 0
+          tail -n +2 tools/ci/stress_pictures | while read name run; do gh run download "$run" -n hakuX-Plus-apk -D "by/$name" < /dev/null; done
+          curl -fsSL https://github.com/abaire/nxdk_pgraph_tests/releases/latest/download/nxdk_pgraph_tests_xiso.iso -o tests.iso
+          curl -fsSL https://raw.githubusercontent.com/abaire/nxdk_pgraph_tests/refs/heads/pages_doxygen/sample-config.json -o sample.json
+          git clone -q --depth 1 https://github.com/abaire/nxdk_pgraph_tests_golden_results.git golden
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q python3-numpy python3-pil > /dev/null
       - name: Android
         run: |
           uname -a; getconf PAGESIZE; grep -m1 Features /proc/cpuinfo; nproc
@@ -70,4 +78,10 @@ jobs:
           docker ps -a; docker logs android | tail -40; docker exec android logcat -d | tail -80 || true
           exit 1
       - name: Over and over
-        run: python3 tools/ci/stress.py out/*.apk xbox $(cat tools/ci/stress)
+        run: |
+          if [ -s tools/ci/stress_pictures ]; then
+            IFS='|' read -r minutes scale suites < <(head -1 tools/ci/stress_pictures)
+            python3 tools/ci/stress_pictures.py "$minutes" "$scale" "$suites" $(for a in by/*/*.apk; do echo "$(basename "$(dirname "$a")")=$a"; done)
+          else
+            python3 tools/ci/stress.py out/*.apk xbox $(cat tools/ci/stress)
+          fi
