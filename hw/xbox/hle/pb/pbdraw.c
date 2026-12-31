@@ -342,6 +342,7 @@ static struct {
 #define R(m) (g_pd.r[(m) >> 2])
 static bool coh_managed(const PbObj *o, uint32_t *len);
 static void coh_synced(PbObj *o, uint32_t len);
+static void coh_noted(PbObj *o, uint32_t len);
 static void coh_forget(const PbObj *o);
 static void coh_reset(void);
 static uint64_t coh_fill(uint32_t pa, uint32_t len, bool read);
@@ -4326,23 +4327,38 @@ static void draw_arrays(void)
  * the diagonal the console doesn't: only for colours that show. */
 static bool colours_used(void)
 {
-    const unsigned n = MIN(MAX(R(0x1E60) & 0xFF, 1u), 8u);
-    for (unsigned i = 0; i < n; i++) {
-        const uint32_t w[2] = { R(0x0260 + 4 * i), R(0x0AC0 + 4 * i) };     /* alpha, colour: 4 inputs each */
-        for (unsigned k = 0; k < 8; k++) {
-            if ((w[k >> 2] >> 8 * (k & 3) & 0xE) == 4) {
-                return true;
+    const uint32_t f0 = R(0x0288), f1 = R(0x028C);          /* the final combiner's A to D, E F G */
+    uint32_t live = 0;                                      /* registers whose value reaches the picture */
+    if (!(f0 | f1)) {
+        live = 1u << 12;                                    /* (off: R0) */
+    } else {
+        for (unsigned k = 0; k < 4; k++) {
+            live |= 1u << (f0 >> 8 * k & 0xF);
+        }
+        live |= 1u << (f1 >> 8 & 0xF);
+        if (live & 1u << 15) {                              /* E x F */
+            live |= 1u << (f1 >> 24 & 0xF) | 1u << (f1 >> 16 & 0xF);
+        }
+        if (live & 1u << 14) {                              /* V1 + R0 */
+            live |= 1u << 5 | 1u << 12;
+        }
+    }
+    for (unsigned i = MIN(MAX(R(0x1E60) & 0xFF, 1u), 8u); i--;) {   /* the stages, last first */
+        const uint32_t in[2] = { R(0x0260 + 4 * i), R(0x0AC0 + 4 * i) };    /* alpha, colour: 4 inputs, */
+        const uint32_t out[2] = { R(0x0AA0 + 4 * i), R(0x1E40 + 4 * i) };   /* 3 outputs and MUX */
+        const uint32_t after = live;
+        for (unsigned part = 0; part < 2; part++) {
+            const uint32_t o = out[part];
+            const uint32_t to = (1u << (o & 0xF) | 1u << (o >> 4 & 0xF) | 1u << (o >> 8 & 0xF)) & ~1u;
+            if (to & after) {
+                for (unsigned k = 0; k < 4; k++) {
+                    live |= 1u << (in[part] >> 8 * k & 0xF);
+                }
+                live |= o & 1u << 14 ? 1u << 12 : 0;
             }
         }
     }
-    const uint32_t f0 = R(0x0288), f1 = R(0x028C);          /* the final combiner's A to D, E F G */
-    for (unsigned k = 0; k < 7; k++) {
-        const uint32_t in = (k < 4 ? f0 >> 8 * k : f1 >> 8 * (k - 3)) & 0xF;
-        if (in == 4 || in == 5 || in == 14) {               /* (V1 + R0) */
-            return true;
-        }
-    }
-    return false;
+    return live & (1u << 4 | 1u << 5);
 }
 
 /* The draw gathered since SET_BEGIN_END. */
@@ -5595,14 +5611,20 @@ static void coh_first_write(PbObj *o, bool full)
      * of it needs none of it) */
     coh_managed(o, &len);
     coh_pend_wait(o->d.pa, len);
-    if (!full) {
-        if (o->d.pitch) {
-            rt_upload(o, o->id, false);
-        } else {
-            coh_upload_swz(o, len);
-        }
+    if (full) {
+        coh_synced(o, len);
+        return;
     }
-    coh_synced(o, len);
+    /* hakuX Plus: the counts noted before the memory is read. Noted after, what
+     * the CPU wrote while it was copied counted as in the image without being
+     * there, and the image went back over it. */
+    coh_noted(o, len);
+    if (o->d.pitch) {
+        rt_upload(o, o->id, false);
+    } else {
+        coh_upload_swz(o, len);
+    }
+    o->synced = o->written;
 }
 
 /* o's image has its memory now (uploaded into it, or about to be drawn over
@@ -5611,6 +5633,12 @@ static void coh_first_write(PbObj *o, bool full)
 static void coh_synced(PbObj *o, uint32_t len)
 {
     o->synced = o->written;
+    coh_noted(o, len);
+}
+
+/* ... its memory's counts as they are now, its pages tracked again */
+static void coh_noted(PbObj *o, uint32_t len)
+{
     if (o->mem_pend && o->mem_pend <= hle_tl_completed()) {
         o->mem_pend = 0;
     }
