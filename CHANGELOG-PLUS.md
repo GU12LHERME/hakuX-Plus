@@ -1,5 +1,13 @@
 # hakuX Plus
 
+## 1.3.0-plus.11
+
+### Mods
+- **Um mod pode trocar só um pedaço de um arquivo do jogo**: antes, para mudar um personagem era preciso copiar o arquivo inteiro do disco (no Ultimate Spider-Man, 407 MB). Agora o mod leva só a parte que muda, com o nome `arquivo@0xposição` na pasta `files/`
+  - Vale também para mods importados em **Mods e cheats > Importar patch**
+  - A ISO do jogo não é alterada: desligou o mod, volta tudo ao original
+  - O formato está explicado em [mods/README.md](mods/README.md)
+
 ## 1.3.0-plus.10
 
 ### Ultimate Spider-Man
