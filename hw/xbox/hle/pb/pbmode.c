@@ -511,6 +511,45 @@ static uint32_t ctx_base(uint32_t handle)
     return inst ? dma_base(inst) : 0;
 }
 
+/* A blit's rows in memory, now or queued behind the landings of the images it
+ * reads (pbdraw.c hle_pbd_copy_begin), the images over it following */
+static bool blit_rows(uint32_t slo, uint32_t sp, uint32_t dbase, uint32_t dp, uint32_t bpp, uint32_t ox, uint32_t oy,
+                      uint32_t w, uint32_t h)
+{
+    const uint32_t row = w * bpp, dlo = dbase + oy * dp + ox * bpp;
+    const uint64_t dep = hle_pbd_copy_begin(slo, sp, dlo, dp, row, h, dbase);
+    for (uint32_t y = 0; !dep && y < h; y++) {
+        const uint32_t so = slo + y * sp, d = dlo + y * dp;
+        uint8_t *sr = hle_pa_ptr(so, row), *dr = hle_pa_ptr(d, row);
+        if (!sr || !dr) {
+            g_pb.copies_skipped++;
+            return false;
+        }
+        memmove(dr, sr, row);
+        hle_mem_mark_written(d, row);
+    }
+    hle_pbd_copy_done(dlo, dp, row, h, dep);
+    hle_pbd_blit(dbase, dp, ox, oy, w, h, dep);
+    return true;
+}
+
+/* hakuX Plus: where the tile pa is in ends (PFB's eight: base with a valid
+ * bit, last byte). The GPU writes nothing of a surface past its tile (with
+ * the limit's error off, as D3D has it); a blit longer than its target went
+ * on over whatever memory came next, the program's own stack in the console
+ * tests. No tile there: no end. */
+static uint32_t tile_end(uint32_t pa)
+{
+    for (unsigned i = 0; i < 8; i++) {
+        const uint32_t at = hle_host_gpu_reg(0x100240u + 16 * i), last = hle_host_gpu_reg(0x100244u + 16 * i);
+        const uint32_t lo = at & 0x07FFC000u, hi = last & 0x07FFFFFFu;
+        if ((at & 1) && hi > lo && pa >= lo && pa <= hi) {
+            return hi + 1;
+        }
+    }
+    return UINT32_MAX;
+}
+
 /* NV09F SIZE: the blit between the 2D surfaces' memory (source and
  * destination offsets in their DMA objects, pitches, format) */
 static void blit(const uint32_t *r)
@@ -529,24 +568,21 @@ static void blit(const uint32_t *r)
         return;
     }
     /* between linear render targets, their images' copy (a render target's
-     * pixels are in its image); else the copy in memory, now or queued behind
-     * the landings of the images it reads (pbdraw.c hle_pbd_copy_begin),
-     * the images over it following */
+     * pixels are in its image); else the copy in memory */
     if (!hle_pbd_blit_images(sbase, sp, dbase, dp, bpp, ix, iy, ox, oy, w, h)) {
-        const uint32_t slo = sbase + iy * sp + ix * bpp, dlo = dbase + oy * dp + ox * bpp;
-        const uint64_t dep = hle_pbd_copy_begin(slo, sp, dlo, dp, row, h, dbase);
-        for (uint32_t y = 0; !dep && y < h; y++) {
-            const uint32_t so = slo + y * sp, d = dlo + y * dp;
-            uint8_t *sr = hle_pa_ptr(so, row), *dr = hle_pa_ptr(d, row);
-            if (!sr || !dr) {
-                g_pb.copies_skipped++;
+        const uint32_t slo = sbase + iy * sp + ix * bpp, dlo = dbase + oy * dp + ox * bpp, end = tile_end(dlo);
+        uint32_t in = h;                        /* the rows wholly in the tile */
+        while (in && (uint64_t)dlo + (uint64_t)(in - 1) * dp + row > end) {
+            in--;
+        }
+        if (in && !blit_rows(slo, sp, dbase, dp, bpp, ox, oy, w, in)) {
+            return;
+        }
+        for (uint32_t y = in; y < h && (uint64_t)dlo + (uint64_t)y * dp + bpp <= end; y++) {
+            if (!blit_rows(slo + y * sp, sp, dbase, dp, bpp, ox, oy + y, (end - (dlo + y * dp)) / bpp, 1)) {
                 return;
             }
-            memmove(dr, sr, row);
-            hle_mem_mark_written(d, row);
         }
-        hle_pbd_copy_done(dlo, dp, row, h, dep);
-        hle_pbd_blit(dbase, dp, ox, oy, w, h, dep);
     }
     g_pb.blits++;
     g_pb.blit_bytes += (uint64_t)row * h;
@@ -582,9 +618,13 @@ static void m2mf_notify(uint32_t handle, uint64_t dep)
     }
     const uint32_t k = g_notify_next++ % NOTIFIES;
     g_notify[k] = (dma_base(inst) + 16) & 0x07FFFFFFu;
-    if (!dep || !hle_tl_land_note(dep, m2mf_done, k)) {
-        m2mf_done(k, true);
+    if (dep && hle_tl_land_note(dep, m2mf_done, k)) {
+        return;
     }
+    if (dep) {
+        hle_tl_wait(dep);       /* the queue is full: told once the copy is in, not before */
+    }
+    m2mf_done(k, true);
 }
 
 /* NV039 BUFFER_NOTIFY: LINE_COUNT lines of LINE_LENGTH_IN bytes, OFFSET_IN
