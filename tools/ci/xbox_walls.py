@@ -65,7 +65,8 @@ swap("        draw_arrays(NV097_SET_BEGIN_END_OP_TRIANGLES, 0, num_vertices);\n"
      "            draw_arrays(NV097_SET_BEGIN_END_OP_TRIANGLES, i, num_vertices - i < 240 ? num_vertices - i : 240);\n"
      "        }\n")
 swap("""        /* Set shader constants cursor at C0 */
-""", """        p = pb_push1(p, NV097_SET_DEPTH_TEST_ENABLE, 1);
+""", """        p = pb_push1(p, NV097_SET_CONTROL0, 0x00100001);    /* z, as games: pbkit turns the W buffer on */
+        p = pb_push1(p, NV097_SET_DEPTH_TEST_ENABLE, 1);
         p = pb_push1(p, NV097_SET_CULL_FACE_ENABLE, 0);
 
         /* Set shader constants cursor at C0 */
