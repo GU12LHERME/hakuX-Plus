@@ -4787,7 +4787,13 @@ void hle_pbd_method(uint32_t m, uint32_t v)
         break;
     }
     if (m - NV097_SET_WINDOW_CLIP_HORIZONTAL < 0x40) {
-        g_pd.rt_dirty = true;               /* the window clip's rectangles */
+        /* the window clip's rectangles: one written goes into those after it
+         * too (the hardware's: a title that sets the first has set them all) */
+        const uint32_t i = m >> 2;
+        for (uint32_t k = i + 1; k & 7; k++) {
+            g_pd.r[k] = g_pd.r[i];
+        }
+        g_pd.rt_dirty = true;
         g_pd.wc_written = true;
     }
     switch (m) {
