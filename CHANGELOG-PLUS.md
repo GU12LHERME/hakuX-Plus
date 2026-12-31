@@ -1,5 +1,14 @@
 # hakuX Plus
 
+## 1.3.0-plus.7
+
+### Imagem
+- **Paredes e prédios distantes brigando para ficar na frente** (Bloody Roar Extreme, Ultimate Spider-Man e outros): longe da câmera, os números que dizem o que está na frente ficavam quase iguais, e o arredondamento fazia a parede de trás aparecer em pontos e faixas que mudavam com a câmera. Agora o emulador guarda a distância contada a partir do fundo da cena, onde há precisão de sobra, e faz a conta sem perder as casas finais
+  - Num programa de teste com duas paredes quase coladas, a de trás aparecia em 16,5% da área em 1x e 25,7% em 3x; agora, em 0%
+  - Vale para os programas 3D do Ultimate Spider-Man (58 de 63; os outros 5 são de telas 2D) e do Hulk Ultimate Destruction (todos os 17). Nos jogos em que o emulador não reconhecer a conta, a melhora é parcial
+  - Só para GPUs com profundidade de 24 bits, como as Adreno
+- Na primeira vez em cada jogo depois da atualização os sombreadores são refeitos, e o jogo pode engasgar mais que o normal
+
 ## 1.3.0-plus.6
 
 ### Ultimate Spider-Man
