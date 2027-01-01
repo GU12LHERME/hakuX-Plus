@@ -1,0 +1,15 @@
+name: Play as Venom at any time
+name-pt: Jogar com o Venom a qualquer hora
+description: The pause menu's Switch Hero, which the game only gives after the story. Use it in the open city, outside missions, and keep a separate save. After one of the story's Venom missions, switch back to Spider-Man yourself.
+description-pt: Mostra no menu de pausa a opção de trocar de herói, que o jogo só dá depois da história. Use na cidade, fora de missões, e guarde um save separado. Depois de uma missão do Venom na história, troque você mesmo de volta para o Homem-Aranha.
+author: hakuX Plus
+
+[default.xbe]
+# The pause menu's four questions of whether the story isn't finished yet: no.
+0x001D5029: E8 C2 2D FB FF -> 31 C0 90 90 90
+0x001D5125: E8 C6 2C FB FF -> 31 C0 90 90 90
+0x001D5C56: E8 95 21 FB FF -> 31 C0 90 90 90
+0x001D6437: E8 B4 19 FB FF -> 31 C0 90 90 90
+# The file beside this one goes over six bytes of the city's script: after every
+# switch, prepare_open_city_vars() brings Spider-Man back while the story isn't
+# finished, unless he already is the hero; that question is now answered yes.

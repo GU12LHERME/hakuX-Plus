@@ -1,5 +1,12 @@
 # hakuX Plus
 
+## 1.3.0-plus.12
+
+### Ultimate Spider-Man
+- **Jogar com o Venom a qualquer hora**: o jogo fazia a troca e, antes do fim da história, voltava sozinho para o Homem-Aranha. O roteiro da cidade faz essa checagem de novo depois da troca, e o cheat só cuidava do menu. Agora são as duas
+  - Virou um mod: sai da lista de cheats, entra na de mods, e vale a partir do próximo início do jogo
+  - Depois de uma missão do Venom na história, troque você mesmo de volta para o Homem-Aranha
+
 ## 1.3.0-plus.11
 
 ### Mods

@@ -13,17 +13,3 @@ note: Hits don't take the hero's health. It stays on until the game is closed.
 note-pt: Os golpes não tiram vida do herói. Continua valendo até fechar o jogo.
 # What the option GOD_MODE 1 sets.
 w8 0x005073B0 1
-
-[Play as Venom at any time]
-name-pt: Jogar com o Venom a qualquer hora
-note: The pause menu's Switch Hero, which the game only gives after the story. Use it in the open city, outside missions, and keep a separate save.
-note-pt: Mostra no menu de pausa a opção de trocar de herói, que o jogo só dá depois da história. Use na cidade, fora de missões, e guarde um save separado.
-# The pause menu's four questions of whether the story isn't finished yet: no.
-w32 0x001D5029 0x9090C031
-w8 0x001D502D 0x90
-w32 0x001D5125 0x9090C031
-w8 0x001D5129 0x90
-w32 0x001D5C56 0x9090C031
-w8 0x001D5C5A 0x90
-w32 0x001D6437 0x9090C031
-w8 0x001D643B 0x90
