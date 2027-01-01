@@ -1,5 +1,15 @@
 # hakuX Plus
 
+## 1.3.0-plus.13
+
+### Ultimate Spider-Man
+- **Câmera moderna**, um mod novo, desligado por padrão, em **Mods e cheats** (conferido no código do jogo; ainda não testado no jogo rodando). Só a câmera muda: golpes, controles e dificuldade são os mesmos
+  - A imagem distorce menos: o ângulo de visão vai de 90 para 76 graus, e abre aos poucos até 90 quando o herói ganha velocidade
+  - O analógico direito responde mais cedo para cima e para baixo, e por igual no meio do curso
+  - A altura que você escolhe com o analógico fica: antes a câmera voltava sozinha para uma faixa estreita. Também dá para olhar mais de cima
+  - Nas lutas, ela se afasta até 1,4 vez (era 1,75) e gira menos sozinha para os inimigos
+  - Funciona junto com o 60 fps, o widescreen e os outros mods do jogo
+
 ## 1.3.0-plus.12
 
 ### Ultimate Spider-Man
