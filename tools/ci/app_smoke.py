@@ -225,12 +225,12 @@ def main():
 
     tap(wait("Outro disco"), ms=900)
     tap("Mods e cheats")
-    wait("Widescreen \\(16:9\\)")
+    wait("60 fps")
     show("a game with mods in the app")
     if find("Patches publicados para este jogo") is not None:
         fail("the 60 fps patch is offered twice")
-    tap("Widescreen \\(16:9\\)")
     tap("60 fps")
+    tap(wait("Widescreen \\(16:9\\)", scroll=True))
     print("choices:", sh(f"cat /data/data/{PKG}/files/*mod* 2>/dev/null | head -c 600", check=False))
     sh("input keyevent BACK")
     alive()
