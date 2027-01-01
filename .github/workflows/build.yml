@@ -119,7 +119,7 @@ jobs:
           unzip -l "../out/hakuX-Plus-$v.apk" | grep -E 'lib/|classes|patch_catalog|mods/(41560035|56550039|4156005C)'
           for f in lib/arm64-v8a/libhakuxcore.so lib/arm64-v8a/libSDL3.so assets/patch_catalog.tsv \
               assets/mods/41560035.1/60fps/mod.txt assets/mods/41560035.1/widescreen/mod.txt \
-              assets/mods/41560035.1/draw-distance/mod.txt assets/mods/41560035.1/more-people-cars/mod.txt assets/mods/41560035.1/modern-camera/mod.txt assets/mods/41560035.1/time-of-day/mod.txt assets/mods/41560035.1/cheats.txt \
+              assets/mods/41560035.1/draw-distance/mod.txt assets/mods/41560035.1/more-people-cars/mod.txt assets/mods/41560035.1/extras-menu/mod.txt assets/mods/41560035.1/cheats.txt \
               assets/mods/56550039.3/60fps/mod.txt assets/mods/4156005C.1/60fps/mod.txt; do
             unzip -l "../out/hakuX-Plus-$v.apk" "$f" > /dev/null || { echo "error: $f isn't in the APK"; exit 1; }
           done
