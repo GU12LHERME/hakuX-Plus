@@ -1,14 +1,20 @@
 # hakuX Plus
 
-## 1.3.0-plus.13
+## 1.3.0-plus.14
 
 ### Ultimate Spider-Man
-- **Câmera moderna**, um mod novo, desligado por padrão, em **Mods e cheats** (conferido no código do jogo; ainda não testado no jogo rodando). Só a câmera muda: golpes, controles e dificuldade são os mesmos
+Dois mods novos, desligados por padrão, e três cheats, em **Mods e cheats** (conferidos no código do jogo; os menus foram exercitados fora dele, com o código do próprio jogo; ainda não testados no jogo rodando):
+- **Câmera moderna**. Só a câmera muda: golpes, controles e dificuldade são os mesmos
+  - **Três distâncias no menu do próprio jogo**: pause, *Options*, *Camera Distance*: *Close*, *Normal* e *Far*. A escolha fica no seu save
   - A imagem distorce menos: o ângulo de visão vai de 90 para 76 graus, e abre aos poucos até 90 quando o herói ganha velocidade
   - O analógico direito responde mais cedo para cima e para baixo, e por igual no meio do curso
   - A altura que você escolhe com o analógico fica: antes a câmera voltava sozinha para uma faixa estreita. Também dá para olhar mais de cima
   - Nas lutas, ela se afasta até 1,4 vez (era 1,75) e gira menos sozinha para os inimigos
-  - Funciona junto com o 60 fps, o widescreen e os outros mods do jogo
+- **Horário e clima no menu do jogo**: pause, *Options*, *Time and Weather*: *Story* (como o jogo quer), *Day*, *Sunset*, *Night* ou *Stormy* (céu de tempestade). Muda na hora e fica no seu save
+  - É a luz e o céu. A chuva caindo só existe nas missões que a trazem
+  - Os dois mods usam linhas que o menu já tinha e o jogo não mostrava
+- Cheats: **Câmera livre nas lutas**, **Sem borrão na tela** e **Esconder a interface** (para tirar fotos)
+- Tudo funciona junto com o 60 fps, o widescreen e os outros mods do jogo
 
 ## 1.3.0-plus.12
 

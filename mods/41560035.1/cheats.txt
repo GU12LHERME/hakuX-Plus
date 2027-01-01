@@ -13,3 +13,28 @@ note: Hits don't take the hero's health. It stays on until the game is closed.
 note-pt: Os golpes não tiram vida do herói. Continua valendo até fechar o jogo.
 # What the option GOD_MODE 1 sets.
 w8 0x005073B0 1
+
+[Free camera in fights]
+name-pt: Câmera livre nas lutas
+note: The camera no longer moves by itself to frame the enemies. It stays on until the game is closed.
+note-pt: A câmera não se mexe mais sozinha para enquadrar os inimigos. Continua valendo até fechar o jogo.
+# The option FORCE_COMBAT_CAMERA_OFF.
+w8 [0x0051812C]+0x90 1
+
+[No screen blur]
+name-pt: Sem borrão na tela
+note: Takes away the blur over the whole picture. It stays on until the game is closed.
+note-pt: Tira o borrão que cobre a imagem inteira. Continua valendo até fechar o jogo.
+# The option DISABLE_FULLSCREEN_BLUR.
+w8 [0x0051812C]+0x58 1
+
+[Hide the screen's indicators]
+name-pt: Esconder a interface
+note: No health bar, map or targets, for screenshots. The pause menu still shows. To bring them back, pause the game and then turn this off.
+note-pt: Sem barra de vida, mapa e miras, para tirar fotos. O menu de pausa continua aparecendo. Para voltar, pause o jogo e só então desligue.
+# The option RENDER_FE_UI, left on while the game is paused.
+if8 [0x00507844]+0x16C == 0
+  w8 [0x0051812C]+0x94 0
+else
+  w8 [0x0051812C]+0x94 1
+end
